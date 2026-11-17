@@ -1,0 +1,156 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Multi-Account GitHub Support
+model GitHubAccount {
+  id          String    @id @default(cuid())
+  label       String    // e.g. "Personal", "Work / Org", "Agency Freelance"
+  username    String
+  token       String    // Personal Access Token (PAT)
+  avatarUrl   String?
+  lastSyncAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  projects    Project[]
+}
+
+// Client Entity & Portal Access
+model Client {
+  id          String          @id @default(cuid())
+  name        String
+  company     String?
+  email       String?
+  accessKey   String          @unique @default(cuid()) // Direct access token/portal link
+  createdAt   DateTime        @default(now())
+
+  projects    Project[]
+  tickets     ClientTicket[]
+}
+
+model Project {
+  id              String         @id @default(cuid())
+  name            String
+  description     String?
+  color           String         @default("#6366f1")
+  githubRepo      String?        // e.g. "acme-corp/mobile-app"
+  lastSyncedAt    DateTime?
+  
+  // Associated GitHub Account
+  githubAccountId String?
+  githubAccount   GitHubAccount? @relation(fields: [githubAccountId], references: [id], onDelete: SetNull)
+
+  // Associated Client
+  clientId        String?
+  client          Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  tasks           Task[]
+  milestones      Milestone[]
+  clientTickets   ClientTicket[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}
+
+// Direct Department / Portal Request Ticket
+model ClientTicket {
+  id               String         @id @default(cuid())
+  ticketNumber     Int
+  title            String
+  description      String
+  type             String         @default("BUG") // BUG, FEATURE_REQUEST, CHANGE_REQUEST, GENERAL_INQUIRY
+  severity         String         @default("NORMAL") // LOW, NORMAL, HIGH, BLOCKER
+  status           String         @default("OPEN") // OPEN, IN_REVIEW, NEEDS_INFO, IN_PROGRESS, READY_FOR_QA, RESOLVED, REJECTED, CLOSED
+  visibility       String         @default("DEPARTMENT") // DEPARTMENT, SHARED
+  assignedEngineer String?
+  attachmentsJson  String         @default("[]") // JSON array of attachment URLs/paths
+  devNotes         String?        // Department-visible update summary
+  internalNotes    String?        // Engineering-only note (never returned in portal queries)
+  decisionReason   String?        // Explicit clarification question, acceptance note, or rejection reason
+
+  clientId         String
+  client           Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  projectId        String
+  project          Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Direct promotion to Task / GitHub Issue
+  convertedTaskId  String?        @unique
+  convertedTask    Task?          @relation(fields: [convertedTaskId], references: [id], onDelete: SetNull)
+
+  updates          TicketUpdate[]
+
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+}
+
+model TicketUpdate {
+  id         String       @id @default(cuid())
+  ticketId   String
+  ticket     ClientTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorName String       @default("Engineering")
+  kind       String       @default("DEPARTMENT_UPDATE") // DEPARTMENT_UPDATE, INTERNAL_NOTE, CLARIFICATION_REQUEST, DECISION, SYSTEM
+  visibility String       @default("DEPARTMENT_VISIBLE") // DEPARTMENT_VISIBLE, INTERNAL_ONLY
+  message    String
+  createdAt  DateTime     @default(now())
+}
+
+model Task {
+  id                String      @id @default(cuid())
+  title             String
+  description       String?
+  status            String      @default("BACKLOG") // BACKLOG, TODO, IN_PROGRESS, CODE_REVIEW, CLIENT_QA, DONE
+  priority          String      @default("MEDIUM")  // LOW, MEDIUM, HIGH, URGENT
+  type              String      @default("TASK")    // TASK, BUG, FEATURE, CHORE
+  order             Float       @default(1000.0)    // Fractional indexing for smooth DnD
+  assignee          String?
+  labelsJson        String      @default("[]")      // JSON array of label strings
+  
+  // GitHub Mapping
+  githubIssueNumber Int?
+  githubIssueUrl    String?
+  githubPrUrl       String?
+  githubSyncStatus  String?     @default("LOCAL")   // LOCAL, SYNCED, PENDING, ERROR
+  
+  // Relations
+  projectId         String
+  project           Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  milestoneId       String?
+  milestone         Milestone?  @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  subtasks          Subtask[]
+  
+  // Link back to client ticket if converted
+  originTicket      ClientTicket?
+
+  startDate         DateTime?
+  dueDate           DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+}
+
+model Subtask {
+  id        String   @id @default(cuid())
+  title     String
+  completed Boolean  @default(false)
+  order     Int      @default(0)
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+
+model Milestone {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  startDate   DateTime?
+  dueDate     DateTime?
+  status      String    @default("ACTIVE") // ACTIVE, COMPLETED
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks       Task[]
+  createdAt   DateTime  @default(now())
+}
