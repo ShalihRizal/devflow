@@ -1,7 +1,8 @@
 'use client';
 
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { KANBAN_COLUMNS } from '@/lib/types';
@@ -19,14 +20,27 @@ import { Button } from '@/components/ui/button';
 import { SearchInput, Select } from '@/components/ui/input';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { PriorityIndicator } from '@/components/ui/priority-indicator';
-import { TaskTableView } from '@/components/TaskTableView';
-import { KanbanBoard } from '@/components/KanbanBoard';
-import { TimelineGanttView } from '@/components/TimelineGanttView';
 import {
   LoadingState,
   ErrorState,
   EmptyState,
 } from '@/components/ui/feedback';
+
+const TaskTableView = dynamic(
+  () => import('@/components/TaskTableView').then((m) => m.TaskTableView),
+  { loading: () => <LoadingState label="Loading project tasks..." /> }
+);
+
+const KanbanBoard = dynamic(
+  () => import('@/components/KanbanBoard').then((m) => m.KanbanBoard),
+  { loading: () => <LoadingState label="Loading project Kanban board..." /> }
+);
+
+const TimelineGanttView = dynamic(
+  () =>
+    import('@/components/TimelineGanttView').then((m) => m.TimelineGanttView),
+  { loading: () => <LoadingState label="Loading project roadmap..." /> }
+);
 import {
   ArrowLeft,
   Building2,
@@ -38,7 +52,6 @@ import {
   FolderKanban,
   GitBranch,
   History,
-  Info,
   KeyRound,
   Layers,
   Pencil,
@@ -93,6 +106,23 @@ function ProjectWorkspaceContent() {
   const [taskStatusFilter, setTaskStatusFilter] = useState('ALL');
   const [taskPriorityFilter, setTaskPriorityFilter] = useState('ALL');
   const [pushingTaskId, setPushingTaskId] = useState<string | null>(null);
+  const [visitedSections, setVisitedSections] = useState<Set<ProjectSection>>(
+    () => new Set([activeSection])
+  );
+
+  // Evict cached section views if navigating between different project IDs
+  useEffect(() => {
+    setVisitedSections(new Set([activeSection]));
+  }, [params.id]);
+
+  useEffect(() => {
+    setVisitedSections((prev) => {
+      if (prev.has(activeSection)) return prev;
+      const next = new Set(prev);
+      next.add(activeSection);
+      return next;
+    });
+  }, [activeSection]);
 
   const project = projects.find((p) => p.id === params.id) || null;
   const projectTasks = useMemo(
@@ -140,7 +170,6 @@ function ProjectWorkspaceContent() {
         <EmptyState
           icon={<FolderKanban className="w-5 h-5" />}
           title="Project not found"
-          description="This project may have been removed or the URL is invalid."
           action={
             <Link href="/projects">
               <Button variant="primary" size="sm">
@@ -300,16 +329,12 @@ function ProjectWorkspaceContent() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-              {project.client ? (
+              {project.client && (
                 <Badge variant="outline" size="xs">
                   <Building2 className="w-3 h-3" aria-hidden="true" />
                   <span>
-                    Department: {project.client.company || project.client.name}
+                    {project.client.company || project.client.name}
                   </span>
-                </Badge>
-              ) : (
-                <Badge variant="secondary" size="xs">
-                  Internal Initiative / External Client Scope
                 </Badge>
               )}
 
@@ -319,9 +344,7 @@ function ProjectWorkspaceContent() {
                   {project.githubRepo}
                 </span>
               ) : (
-                <span className="text-[11px] text-text-muted">
-                  Local-only (no GitHub repo linked)
-                </span>
+                <span className="text-[11px] text-text-muted">Local only</span>
               )}
 
               {project.githubAccount && (
@@ -413,15 +436,23 @@ function ProjectWorkspaceContent() {
         </div>
       </div>
 
-      {/* Section Content */}
-      {activeSection === 'overview' && (
-        <div className="space-y-5">
+      {/* Section Content (Retains visited fixed tabs in memory via content-visibility: hidden) */}
+      <div className="spa-view-host">
+        {visitedSections.has('overview') && (
+          <div
+            aria-hidden={activeSection !== 'overview'}
+            inert={activeSection !== 'overview'}
+            className={`spa-view ${
+              activeSection !== 'overview' ? 'inactive' : ''
+            }`}
+          >
+            <div className="space-y-5">
           {/* Metrics Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <MetricCard
               label="Task Completion"
               value={`${health.completionPct}%`}
-              helper={`${health.completedTasks} of ${health.totalTasks} tasks complete`}
+              helper={`${health.completedTasks}/${health.totalTasks} tasks`}
               icon={<CheckCircle2 className="w-4 h-4" />}
               accentClass="text-success"
               onClick={() => setSection('tasks')}
@@ -437,11 +468,7 @@ function ProjectWorkspaceContent() {
             <MetricCard
               label="Deadline Status"
               value={health.overdueTasks}
-              helper={
-                health.overdueTasks > 0
-                  ? 'Overdue tasks require review'
-                  : 'No overdue tasks recorded'
-              }
+              helper={health.overdueTasks > 0 ? 'Overdue' : 'On track'}
               icon={<Clock className="w-4 h-4" />}
               accentClass={
                 health.overdueTasks > 0 ? 'text-danger' : 'text-info'
@@ -454,7 +481,7 @@ function ProjectWorkspaceContent() {
               helper={
                 health.nextMilestone
                   ? `Next: ${health.nextMilestone.title}`
-                  : 'No upcoming milestones'
+                  : 'None scheduled'
               }
               icon={<Flag className="w-4 h-4" />}
               accentClass="text-warning"
@@ -471,18 +498,24 @@ function ProjectWorkspaceContent() {
                   <CardTitle>Objectives &amp; Scope</CardTitle>
                 </CardHeader>
                 <CardContent className="pt-4 space-y-3">
-                  <p className="text-[13px] text-text-primary leading-relaxed">
-                    {project.description ||
-                      'No written project description yet. Use Edit Project to document technical objectives, repository conventions, or external client WhatsApp context.'}
-                  </p>
-                  <div className="p-2.5 rounded-md bg-surface-secondary border border-border-subtle flex items-center gap-2 text-xs text-text-secondary">
-                    <Info className="w-3.5 h-3.5 text-info shrink-0" />
-                    <span>
-                      {project.client
-                        ? `Mapped to internal department "${project.client.company || project.client.name}" for request intake.`
-                        : 'No internal department portal assigned. Suitable for internal engineering initiatives or externally communicated client work (WhatsApp outside DevFlow).'}
-                    </span>
-                  </div>
+                  {project.description ? (
+                    <p className="text-[13px] text-text-primary leading-relaxed">
+                      {project.description}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-text-muted">No description</p>
+                  )}
+                  {project.client && (
+                    <div className="flex items-center gap-2 text-xs text-text-secondary">
+                      <Building2 className="w-3.5 h-3.5 text-primary shrink-0" />
+                      <span>
+                        Department:{' '}
+                        <strong className="font-medium text-text-primary">
+                          {project.client.company || project.client.name}
+                        </strong>
+                      </span>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -500,9 +533,8 @@ function ProjectWorkspaceContent() {
                 </CardHeader>
                 <CardContent className="pt-4">
                   {milestones.length === 0 ? (
-                    <p className="text-xs text-text-secondary py-2">
-                      No milestones recorded yet. Switch to the Roadmap tab to
-                      schedule milestones.
+                    <p className="text-xs text-text-muted py-2">
+                      No milestones
                     </p>
                   ) : (
                     <div className="space-y-3">
@@ -605,8 +637,8 @@ function ProjectWorkspaceContent() {
                 </CardHeader>
                 <CardContent className="pt-3 divide-y divide-border-subtle">
                   {upcomingDeadlines.length === 0 ? (
-                    <p className="text-xs text-text-secondary py-3">
-                      No open tasks with explicit due dates recorded.
+                    <p className="text-xs text-text-muted py-3">
+                      No upcoming deadlines
                     </p>
                   ) : (
                     upcomingDeadlines.map((t) => {
@@ -689,9 +721,11 @@ function ProjectWorkspaceContent() {
                         {syncedIssuesCount} of {projectTasks.length} tasks
                       </span>
                     </div>
-                    <p className="text-[11px] text-text-muted pt-1 border-t border-border-subtle">
-                      {syncMeta.detail}
-                    </p>
+                    {(project.githubRepo || syncMeta.state === 'FAILED') && (
+                      <p className="text-[11px] text-text-muted pt-1 border-t border-border-subtle">
+                        {syncMeta.detail}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -734,8 +768,8 @@ function ProjectWorkspaceContent() {
                 </CardHeader>
                 <CardContent className="pt-3 divide-y divide-border-subtle">
                   {activityEntries.length === 0 ? (
-                    <p className="text-xs text-text-secondary py-3 text-center">
-                      No recorded activity yet.
+                    <p className="text-xs text-text-muted py-3 text-center">
+                      No activity yet
                     </p>
                   ) : (
                     activityEntries.slice(0, 5).map((entry) => (
@@ -780,11 +814,17 @@ function ProjectWorkspaceContent() {
               </Card>
             </div>
           </div>
-        </div>
-      )}
+          </div>
+          </div>
+        )}
 
-      {activeSection === 'tasks' && (
-        <div className="space-y-4">
+        {visitedSections.has('tasks') && (
+          <div
+            aria-hidden={activeSection !== 'tasks'}
+            inert={activeSection !== 'tasks'}
+            className={`spa-view ${activeSection !== 'tasks' ? 'inactive' : ''}`}
+          >
+            <div className="space-y-4">
           <search className="flex flex-wrap items-center gap-2 p-3 rounded-lg bg-surface border border-border">
             <SearchInput
               value={taskQuery}
@@ -825,8 +865,7 @@ function ProjectWorkspaceContent() {
           {filteredProjectTasks.length === 0 ? (
             <EmptyState
               icon={<CheckSquare className="w-5 h-5" />}
-              title="No matching project tasks"
-              description="Create a task in this project or adjust filters."
+              title="No matching tasks"
               action={
                 <Button
                   variant="primary"
@@ -854,30 +893,44 @@ function ProjectWorkspaceContent() {
               }}
             />
           )}
-        </div>
-      )}
+          </div>
+          </div>
+        )}
 
-      {activeSection === 'roadmap' && (
-        <TimelineGanttView
-          tasks={projectTasks}
-          projects={[project]}
-          defaultProjectId={project.id}
-          onSelectTask={(t) => setSelectedTask(t)}
-          onShiftTaskDates={shiftTaskDates}
-          onMilestoneCreated={refreshAll}
-        />
-      )}
+        {visitedSections.has('roadmap') && (
+          <div
+            aria-hidden={activeSection !== 'roadmap'}
+            inert={activeSection !== 'roadmap'}
+            className={`spa-view ${
+              activeSection !== 'roadmap' ? 'inactive' : ''
+            }`}
+          >
+            <TimelineGanttView
+              tasks={projectTasks}
+              projects={[project]}
+              defaultProjectId={project.id}
+              onSelectTask={(t) => setSelectedTask(t)}
+              onShiftTaskDates={shiftTaskDates}
+              onMilestoneCreated={refreshAll}
+            />
+          </div>
+        )}
 
-      {activeSection === 'development' && (
-        <div className="space-y-4">
+        {visitedSections.has('development') && (
+          <div
+            aria-hidden={activeSection !== 'development'}
+            inert={activeSection !== 'development'}
+            className={`spa-view ${
+              activeSection !== 'development' ? 'inactive' : ''
+            }`}
+          >
+            <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-surface border border-border text-xs text-text-secondary">
             <div>
-              Project Kanban Board ·{' '}
               <span className="font-mono text-text-primary">
-                {project.githubRepo || 'Local Repository'}
+                {project.githubRepo || 'Local'}
               </span>{' '}
-              ({syncedIssuesCount} synced GitHub issues / {projectTasks.length}{' '}
-              total items)
+              · {syncedIssuesCount}/{projectTasks.length} synced
             </div>
             <Link
               href={`/development?tab=bugs&project=${encodeURIComponent(
@@ -900,22 +953,26 @@ function ProjectWorkspaceContent() {
             onSubtaskToggled={toggleSubtask}
             onSubtaskAdded={addSubtask}
           />
-        </div>
-      )}
+          </div>
+          </div>
+        )}
 
-      {activeSection === 'activity' && (
-        <Card>
+        {visitedSections.has('activity') && (
+          <div
+            aria-hidden={activeSection !== 'activity'}
+            inert={activeSection !== 'activity'}
+            className={`spa-view ${
+              activeSection !== 'activity' ? 'inactive' : ''
+            }`}
+          >
+            <Card>
           <CardHeader className="border-b border-border-subtle py-3.5">
-            <CardTitle>Recorded Project Timeline</CardTitle>
-            <p className="text-xs text-text-secondary mt-0.5">
-              Chronological records derived from actual SQLite timestamps across
-              tasks, department requests, and repository sync metadata.
-            </p>
+            <CardTitle>Project Activity</CardTitle>
           </CardHeader>
           <CardContent className="pt-3 divide-y divide-border-subtle">
             {activityEntries.length === 0 ? (
-              <p className="text-xs text-text-secondary py-6 text-center">
-                No recorded activity for this project yet.
+              <p className="text-xs text-text-muted py-6 text-center">
+                No activity yet
               </p>
             ) : (
               activityEntries.map((entry) => (
@@ -964,7 +1021,9 @@ function ProjectWorkspaceContent() {
             )}
           </CardContent>
         </Card>
+        </div>
       )}
+      </div>
     </div>
   );
 }

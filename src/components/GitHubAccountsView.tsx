@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   GitHubAccountDTO,
@@ -22,7 +22,6 @@ import {
   EyeOff,
   CheckCircle2,
   FolderGit2,
-  Server,
   AlertTriangle,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/overlays';
@@ -71,11 +70,13 @@ export function GitHubAccountsView({
   const [accToken, setAccToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [savingAccount, setSavingAccount] = useState(false);
+  const savingAccountRef = useRef(false);
   const [accountError, setAccountError] = useState<string | null>(null);
 
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accLabel.trim() || !accToken.trim()) return;
+    if (savingAccountRef.current || !accLabel.trim() || !accToken.trim()) return;
+    savingAccountRef.current = true;
     setSavingAccount(true);
     setAccountError(null);
     try {
@@ -109,6 +110,7 @@ export function GitHubAccountsView({
         err instanceof Error ? err.message : 'Unable to save account.'
       );
     } finally {
+      savingAccountRef.current = false;
       setSavingAccount(false);
     }
   };
@@ -153,16 +155,10 @@ export function GitHubAccountsView({
       {mode === 'accounts' && (
         <Card className="p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="text-sm font-semibold text-text-primary flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-primary" />
-                Multi-Account GitHub Vault (PAT Manager)
-              </h2>
-              <p className="text-xs text-text-secondary mt-0.5">
-                Connect multiple GitHub Personal Access Tokens across personal
-                and organization accounts. Full PAT secrets are masked on load.
-              </p>
-            </div>
+            <h2 className="text-sm font-semibold text-text-primary flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-primary" />
+              GitHub PAT Vault
+            </h2>
 
             <div className="flex items-center gap-2">
               <Button
@@ -191,6 +187,11 @@ export function GitHubAccountsView({
             </div>
           </div>
 
+          {accounts.length === 0 ? (
+            <p className="text-xs text-text-muted py-2">
+              No accounts connected
+            </p>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
             {accounts.map((acc) => {
               const isDemoSeed = acc.tokenMasked.startsWith('ghp_dem');
@@ -296,21 +297,21 @@ export function GitHubAccountsView({
               );
             })}
           </div>
+          )}
         </Card>
       )}
 
       {/* Repository Routing & Sync Matrix */}
       <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
+          <div className="flex items-center gap-2.5">
             <h2 className="text-sm font-semibold text-text-primary flex items-center gap-2">
               <FolderGit2 className="w-4 h-4 text-success" />
-              Repository Routing &amp; Synchronization Matrix
+              Repository Routing
             </h2>
-            <p className="text-xs text-text-secondary mt-0.5">
-              Assign which GitHub account PAT authenticates each project
-              repository and trigger manual syncs.
-            </p>
+            <Badge variant="info-light" size="xs">
+              Auto-Sync 5m
+            </Badge>
           </div>
 
           <Button variant="secondary" size="sm" onClick={onOpenAddProject}>
@@ -456,34 +457,11 @@ export function GitHubAccountsView({
         </div>
       </Card>
 
-      {/* Host Environment Note */}
-      <Card className="p-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-success-soft border border-success/25 text-success">
-            <Server className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="text-[13px] font-semibold text-text-primary">
-              Dell PowerEdge R750 LAN Host
-            </h3>
-            <p className="text-xs text-text-secondary">
-              Running locally with SQLite persistence (PostgreSQL schema ready
-              for future deployment). Outbound GitHub sync runs per repository
-              via assigned PATs; seed demo tokens run in local simulation mode.
-            </p>
-          </div>
-        </div>
-        <Badge variant="success-light" size="sm">
-          Private LAN Mode
-        </Badge>
-      </Card>
-
       {/* Connect Account Modal */}
       <Modal
         open={showAddAccount}
         onClose={() => setShowAddAccount(false)}
         title="Connect GitHub Account"
-        subtitle="Add a Personal Access Token (PAT) for personal, team, or client GitHub organization routing"
       >
         <form onSubmit={handleCreateAccount} className="space-y-4">
           {accountError && (

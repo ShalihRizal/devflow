@@ -58,7 +58,7 @@ interface TaskDetailModalProps {
 export function TaskDetailModal({
   task,
   projects,
-  knownAssignees = ['Alex (Lead)'],
+  knownAssignees = [],
   originTicketFull,
   onClose,
   onTaskUpdated,

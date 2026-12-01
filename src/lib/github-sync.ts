@@ -80,6 +80,7 @@ export async function syncProjectWithGitHub(projectId: string): Promise<{
   let imported = 0;
   let updated = 0;
   let pushed = 0;
+  let pushWarningCount = 0;
 
   if (!isDemoToken && token) {
     try {
@@ -110,17 +111,61 @@ export async function syncProjectWithGitHub(projectId: string): Promise<{
         );
 
         if (existingTask) {
+          const localUpdatedMs = existingTask.updatedAt.getTime();
+          const remoteUpdatedMs = ghIssue.updated_at
+            ? new Date(ghIssue.updated_at).getTime()
+            : 0;
+
+          let nextStatus = existingTask.status;
+
+          if (localUpdatedMs >= remoteUpdatedMs) {
+            // DevFlow change is newer or equal: keep local workflow status and push Done <-> Closed state
+            if (!isPR) {
+              if (existingTask.status === 'DONE' && ghIssue.state === 'open') {
+                try {
+                  await octokit.rest.issues.update({
+                    owner,
+                    repo,
+                    issue_number: ghIssue.number,
+                    state: 'closed',
+                  });
+                  pushed++;
+                } catch {
+                  pushWarningCount++;
+                }
+              } else if (
+                existingTask.status !== 'DONE' &&
+                ghIssue.state === 'closed'
+              ) {
+                try {
+                  await octokit.rest.issues.update({
+                    owner,
+                    repo,
+                    issue_number: ghIssue.number,
+                    state: 'open',
+                  });
+                  pushed++;
+                } catch {
+                  pushWarningCount++;
+                }
+              }
+            }
+          } else {
+            // GitHub issue was updated more recently than the local task
+            nextStatus =
+              ghIssue.state === 'closed'
+                ? 'DONE'
+                : existingTask.status === 'DONE'
+                ? 'IN_PROGRESS'
+                : existingTask.status;
+          }
+
           await prisma.task.update({
             where: { id: existingTask.id },
             data: {
               title: ghIssue.title,
               description: ghIssue.body ?? existingTask.description,
-              status:
-                ghIssue.state === 'closed'
-                  ? 'DONE'
-                  : existingTask.status === 'DONE'
-                  ? 'IN_PROGRESS'
-                  : existingTask.status,
+              status: nextStatus,
               labelsJson: JSON.stringify(labels),
               githubIssueUrl: ghIssue.html_url,
               githubPrUrl: isPR ? ghIssue.html_url : existingTask.githubPrUrl,
@@ -171,7 +216,11 @@ export async function syncProjectWithGitHub(projectId: string): Promise<{
         updated,
         pushed,
         mode: 'LIVE_API',
-        message: `Synced with GitHub (${owner}/${repo}) via ${project.githubAccount?.label}: ${imported} imported, ${updated} updated.`,
+        message: `Synced with GitHub (${owner}/${repo}) via ${project.githubAccount?.label}: ${imported} imported, ${updated} updated, ${pushed} pushed${
+          pushWarningCount > 0
+            ? ` (${pushWarningCount} issue state update failed — check write access)`
+            : ''
+        }.`,
       };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'GitHub API error';
@@ -247,6 +296,15 @@ export async function pushTaskToGitHubIssue(taskId: string): Promise<{
 
   if (!task || !task.project) {
     throw new Error('Task or project not found');
+  }
+
+  // Idempotent guard: never create a duplicate GitHub issue if already linked
+  if (task.githubIssueNumber && task.githubIssueUrl) {
+    return {
+      githubIssueNumber: task.githubIssueNumber,
+      githubIssueUrl: task.githubIssueUrl,
+      githubSyncStatus: task.githubSyncStatus || 'SYNCED',
+    };
   }
 
   const repoSlug = task.project.githubRepo || 'local-org/default-repo';

@@ -1,12 +1,11 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { getRepoSyncMeta } from '@/lib/workspace-helpers';
-import { KanbanBoard, SwimlaneMode } from '@/components/KanbanBoard';
-import { GitHubAccountsView } from '@/components/GitHubAccountsView';
-import { TaskTableView } from '@/components/TaskTableView';
+import type { SwimlaneMode } from '@/components/KanbanBoard';
 import { RepositoryCard } from '@/components/ui/cards';
 import { SearchInput, Select } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -24,6 +23,22 @@ import {
   Table2,
   FolderGit2,
 } from 'lucide-react';
+
+const KanbanBoard = dynamic(
+  () => import('@/components/KanbanBoard').then((m) => m.KanbanBoard),
+  { loading: () => <LoadingState label="Loading Kanban board..." /> }
+);
+
+const GitHubAccountsView = dynamic(
+  () =>
+    import('@/components/GitHubAccountsView').then((m) => m.GitHubAccountsView),
+  { loading: () => <LoadingState label="Loading GitHub accounts..." /> }
+);
+
+const TaskTableView = dynamic(
+  () => import('@/components/TaskTableView').then((m) => m.TaskTableView),
+  { loading: () => <LoadingState label="Loading bugs and issues table..." /> }
+);
 
 function DevelopmentContent() {
   const searchParams = useSearchParams();
@@ -66,6 +81,33 @@ function DevelopmentContent() {
   const [bugsLayout, setBugsLayout] = useState<'table' | 'kanban'>('table');
   const [repoSyncFilter, setRepoSyncFilter] = useState('ALL');
   const [pushingTaskId, setPushingTaskId] = useState<string | null>(null);
+
+  // Cached view groups so switching between Kanban Board and Accounts/Repos preserves DOM & scroll state
+  const activeGroup: 'accounts' | 'board' =
+    tab === 'accounts' || tab === 'repositories' ? 'accounts' : 'board';
+  const [visitedGroups, setVisitedGroups] = useState<Set<'accounts' | 'board'>>(
+    () => new Set([activeGroup])
+  );
+  const prevGroupRef = useRef(activeGroup);
+  const accountsPanelRef = useRef<HTMLDivElement | null>(null);
+  const boardPanelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setVisitedGroups((prev) => {
+      if (prev.has(activeGroup)) return prev;
+      const next = new Set(prev);
+      next.add(activeGroup);
+      return next;
+    });
+    if (prevGroupRef.current !== activeGroup) {
+      prevGroupRef.current = activeGroup;
+      const target =
+        activeGroup === 'accounts'
+          ? accountsPanelRef.current
+          : boardPanelRef.current;
+      target?.focus({ preventScroll: true });
+    }
+  }, [activeGroup]);
 
   useEffect(() => {
     if (projectParam) setFilterProjectId(projectParam);
@@ -195,155 +237,159 @@ function DevelopmentContent() {
   if (loading) return <LoadingState label="Loading development workspace..." />;
   if (error) return <ErrorState message={error} onRetry={refreshAll} />;
 
-  // Accounts & Repositories Tab
-  if (tab === 'accounts' || tab === 'repositories') {
-    return (
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-lg font-semibold text-text-primary tracking-tight">
-              {tab === 'repositories'
-                ? 'Connected Repositories'
-                : 'GitHub Accounts & PAT Vault'}
-            </h1>
-            <p className="text-[13px] text-text-secondary">
-              {tab === 'repositories'
-                ? 'Repository-to-project mapping, credential routing, and explicit sync status.'
-                : 'Manage multiple GitHub Personal Access Tokens across personal and client organizations.'}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={syncingAll}
-              onClick={syncAllRepos}
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`}
-              />
-              <span>{syncingAll ? 'Syncing...' : 'Sync All Repos'}</span>
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={openCreateProjectModal}
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Link Project / Repo</span>
-            </Button>
-          </div>
-        </div>
-
-        {tab === 'repositories' && (
-          <>
-            <search className="flex flex-wrap items-center gap-2 p-3 rounded-lg bg-surface border border-border">
-              <SearchInput
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onClear={() => setSearchQuery('')}
-                placeholder="Search repo slug, project, @username..."
-                className="w-full sm:w-64"
-              />
-              <Select
-                aria-label="Filter repositories by GitHub account"
-                selectSize="sm"
-                value={filterAccountId}
-                onChange={(e) => setFilterAccountId(e.target.value)}
-                className="w-auto"
-              >
-                <option value="ALL">All GitHub Accounts</option>
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    @{acc.username} ({acc.label})
-                  </option>
-                ))}
-              </Select>
-              <Select
-                aria-label="Filter repositories by sync state"
-                selectSize="sm"
-                value={repoSyncFilter}
-                onChange={(e) => setRepoSyncFilter(e.target.value)}
-                className="w-auto"
-              >
-                <option value="ALL">All Sync States</option>
-                <option value="SYNCED">Synchronized</option>
-                <option value="NEVER_SYNCED">Never Synced</option>
-                <option value="FAILED">Failed</option>
-                <option value="LOCAL_ONLY">Local Only</option>
-              </Select>
-            </search>
-
-            {filteredRepos.length === 0 ? (
-              <EmptyState
-                icon={<FolderGit2 className="w-5 h-5" />}
-                title="No repositories match"
-                description="Adjust your search or link a project repository."
-              />
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {filteredRepos.map((proj) => {
-                  const pTasks = tasks.filter((t) => t.projectId === proj.id);
-                  const openCount = pTasks.filter(
-                    (t) => t.status !== 'DONE'
-                  ).length;
-                  const syncedCount = pTasks.filter((t) =>
-                    Boolean(t.githubIssueNumber)
-                  ).length;
-                  const syncMeta = getRepoSyncMeta(proj, {
-                    syncing: Boolean(syncingProjectIds[proj.id]),
-                    error: syncErrors[proj.id] || null,
-                  });
-                  return (
-                    <RepositoryCard
-                      key={proj.id}
-                      project={proj}
-                      syncMeta={syncMeta}
-                      openTasksCount={openCount}
-                      syncedIssuesCount={syncedCount}
-                      syncing={Boolean(syncingProjectIds[proj.id])}
-                      onSync={() => syncProjectRepo(proj.id)}
-                    />
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
-
-        <GitHubAccountsView
-          accounts={accounts}
-          projects={tab === 'repositories' ? filteredRepos : projects}
-          tasks={tasks}
-          clients={clients}
-          syncingAll={syncingAll}
-          syncingProjectIds={syncingProjectIds}
-          syncErrors={syncErrors}
-          mode={tab === 'repositories' ? 'repositories' : 'accounts'}
-          onSyncAll={syncAllRepos}
-          onSyncProject={syncProjectRepo}
-          onOpenAddProject={openCreateProjectModal}
-          onRefresh={refreshAll}
-          onToast={showToast}
-        />
-      </div>
-    );
-  }
-
-  // Kanban Board & Bugs/Issues Tabs
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-text-primary tracking-tight">
-            {tab === 'bugs' ? 'Bugs & GitHub Issues' : 'Kanban Board'}
-          </h1>
-          <p className="text-[13px] text-text-secondary">
-            {tab === 'bugs'
-              ? 'Unified view of tracked bugs and GitHub issues mapped to local tasks.'
-              : 'Drag-and-drop workflow across all projects, accounts, and repositories.'}
-          </p>
+    <div className="spa-view-host">
+      {visitedGroups.has('accounts') && (
+        <div
+          ref={accountsPanelRef}
+          tabIndex={-1}
+          aria-hidden={activeGroup !== 'accounts'}
+          inert={activeGroup !== 'accounts'}
+          className={`spa-view focus:outline-none ${
+            activeGroup !== 'accounts' ? 'inactive' : ''
+          }`}
+        >
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <h1 className="text-lg font-semibold text-text-primary tracking-tight">
+                {tab === 'repositories'
+                  ? 'Connected Repositories'
+                  : 'GitHub Accounts & PAT Vault'}
+              </h1>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={syncingAll}
+                  onClick={syncAllRepos}
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`}
+                  />
+                  <span>{syncingAll ? 'Syncing...' : 'Sync All Repos'}</span>
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={openCreateProjectModal}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Link Project / Repo</span>
+                </Button>
+              </div>
+            </div>
+
+            {tab === 'repositories' && (
+              <>
+                <search className="flex flex-wrap items-center gap-2 p-3 rounded-lg bg-surface border border-border">
+                  <SearchInput
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onClear={() => setSearchQuery('')}
+                    placeholder="Search repo slug, project, @username..."
+                    className="w-full sm:w-64"
+                  />
+                  <Select
+                    aria-label="Filter repositories by GitHub account"
+                    selectSize="sm"
+                    value={filterAccountId}
+                    onChange={(e) => setFilterAccountId(e.target.value)}
+                    className="w-auto"
+                  >
+                    <option value="ALL">All GitHub Accounts</option>
+                    {accounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        @{acc.username} ({acc.label})
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    aria-label="Filter repositories by sync state"
+                    selectSize="sm"
+                    value={repoSyncFilter}
+                    onChange={(e) => setRepoSyncFilter(e.target.value)}
+                    className="w-auto"
+                  >
+                    <option value="ALL">All Sync States</option>
+                    <option value="SYNCED">Synchronized</option>
+                    <option value="NEVER_SYNCED">Never Synced</option>
+                    <option value="FAILED">Failed</option>
+                    <option value="LOCAL_ONLY">Local Only</option>
+                  </Select>
+                </search>
+
+                {filteredRepos.length === 0 ? (
+                  <EmptyState
+                    icon={<FolderGit2 className="w-5 h-5" />}
+                    title="No repositories"
+                  />
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {filteredRepos.map((proj) => {
+                      const pTasks = tasks.filter(
+                        (t) => t.projectId === proj.id
+                      );
+                      const openCount = pTasks.filter(
+                        (t) => t.status !== 'DONE'
+                      ).length;
+                      const syncedCount = pTasks.filter((t) =>
+                        Boolean(t.githubIssueNumber)
+                      ).length;
+                      const syncMeta = getRepoSyncMeta(proj, {
+                        syncing: Boolean(syncingProjectIds[proj.id]),
+                        error: syncErrors[proj.id] || null,
+                      });
+                      return (
+                        <RepositoryCard
+                          key={proj.id}
+                          project={proj}
+                          syncMeta={syncMeta}
+                          openTasksCount={openCount}
+                          syncedIssuesCount={syncedCount}
+                          syncing={Boolean(syncingProjectIds[proj.id])}
+                          onSync={() => syncProjectRepo(proj.id)}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+
+            <GitHubAccountsView
+              accounts={accounts}
+              projects={tab === 'repositories' ? filteredRepos : projects}
+              tasks={tasks}
+              clients={clients}
+              syncingAll={syncingAll}
+              syncingProjectIds={syncingProjectIds}
+              syncErrors={syncErrors}
+              mode={tab === 'repositories' ? 'repositories' : 'accounts'}
+              onSyncAll={syncAllRepos}
+              onSyncProject={syncProjectRepo}
+              onOpenAddProject={openCreateProjectModal}
+              onRefresh={refreshAll}
+              onToast={showToast}
+            />
+          </div>
         </div>
+      )}
+
+      {visitedGroups.has('board') && (
+        <div
+          ref={boardPanelRef}
+          tabIndex={-1}
+          aria-hidden={activeGroup !== 'board'}
+          inert={activeGroup !== 'board'}
+          className={`spa-view focus:outline-none ${
+            activeGroup !== 'board' ? 'inactive' : ''
+          }`}
+        >
+          <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-lg font-semibold text-text-primary tracking-tight">
+          {tab === 'bugs' ? 'Bugs & GitHub Issues' : 'Kanban Board'}
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2">
           {tab === 'bugs' && (
@@ -520,8 +566,7 @@ function DevelopmentContent() {
         filteredTasks.length === 0 ? (
           <EmptyState
             icon={<Bug className="w-5 h-5" />}
-            title="No bugs or GitHub issues match"
-            description="Reset filters or report a new bug."
+            title="No matching issues"
           />
         ) : (
           <TaskTableView
@@ -540,19 +585,22 @@ function DevelopmentContent() {
           />
         )
       ) : (
-        <KanbanBoard
-          tasks={filteredTasks}
-          projects={projects}
-          swimlane={swimlane}
-          defaultProjectId={
-            filterProjectId !== 'ALL' ? filterProjectId : undefined
-          }
-          onTaskMove={moveTask}
-          onSelectTask={(t) => setSelectedTask(t)}
-          onQuickCreateTask={quickCreateTask}
-          onSubtaskToggled={toggleSubtask}
-          onSubtaskAdded={addSubtask}
-        />
+          <KanbanBoard
+            tasks={filteredTasks}
+            projects={projects}
+            swimlane={swimlane}
+            defaultProjectId={
+              filterProjectId !== 'ALL' ? filterProjectId : undefined
+            }
+            onTaskMove={moveTask}
+            onSelectTask={(t) => setSelectedTask(t)}
+            onQuickCreateTask={quickCreateTask}
+            onSubtaskToggled={toggleSubtask}
+            onSubtaskAdded={addSubtask}
+          />
+        )}
+          </div>
+        </div>
       )}
     </div>
   );

@@ -31,6 +31,8 @@ services:
       NODE_ENV: "production"
       HOSTNAME: "0.0.0.0"
       PORT: "3000"
+      GITHUB_AUTO_SYNC: "true"
+      GITHUB_SYNC_INTERVAL_MS: "300000"
     volumes:
       - ./data/uploads:/app/public/uploads
     ports:

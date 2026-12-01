@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   DndContext,
@@ -68,7 +68,7 @@ interface KanbanBoardProps {
   onQuickCreateTask: (
     status: TaskStatus,
     title: string,
-    projectId: string
+    projectId?: string
   ) => Promise<void>;
   onSubtaskToggled: (
     taskId: string,
@@ -159,11 +159,22 @@ function SortableTaskCard({
   const dueDateObj = task.dueDate ? new Date(task.dueDate) : null;
   const overdue = isTaskOverdue(task);
 
+  const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.target instanceof Element && e.target.closest('[data-dnd-handle]')) {
+      return;
+    }
+    const pointerDown = listeners?.onPointerDown as
+      | React.PointerEventHandler<HTMLDivElement>
+      | undefined;
+    pointerDown?.(e);
+  };
+
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={`group relative rounded-lg bg-surface border transition-colors ${
+      onPointerDown={handleCardPointerDown}
+      className={`group relative rounded-lg bg-surface border transition-colors cursor-grab active:cursor-grabbing md:touch-none select-none ${
         isDragging
           ? 'opacity-35 border-primary ring-2 ring-primary/30'
           : 'border-border hover:border-border-strong shadow-xs'
@@ -189,6 +200,7 @@ function SortableTaskCard({
           <PriorityIndicator priority={task.priority} compact />
           <button
             type="button"
+            data-dnd-handle=""
             {...attributes}
             {...listeners}
             aria-label={`Drag handle for ${task.title}`}
@@ -204,7 +216,9 @@ function SortableTaskCard({
       <div className="px-3 pb-2.5 space-y-2">
         <button
           type="button"
-          onClick={() => onSelect(task)}
+          onClick={() => {
+            if (!isDragging) onSelect(task);
+          }}
           className="text-left w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary rounded"
         >
           <h4
@@ -345,6 +359,7 @@ function SortableTaskCard({
                     id={cid}
                     type="checkbox"
                     checked={st.completed}
+                    onPointerDown={(e) => e.stopPropagation()}
                     onChange={(e) =>
                       onSubtaskToggled(task.id, st.id, e.target.checked)
                     }
@@ -372,6 +387,7 @@ function SortableTaskCard({
                 inputSize="sm"
                 type="text"
                 value={quickSubtask}
+                onPointerDown={(e) => e.stopPropagation()}
                 onChange={(e) => setQuickSubtask(e.target.value)}
                 onKeyDown={async (e) => {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -400,11 +416,12 @@ interface DroppableColumnProps {
   tasks: TaskDTO[];
   projects: ProjectDTO[];
   defaultProjectId?: string;
+  stretchHeight?: boolean;
   onSelectTask: (task: TaskDTO) => void;
   onQuickCreateTask: (
     status: TaskStatus,
     title: string,
-    projectId: string
+    projectId?: string
   ) => Promise<void>;
   onSubtaskToggled: (
     taskId: string,
@@ -421,6 +438,7 @@ function DroppableColumn({
   tasks,
   projects,
   defaultProjectId,
+  stretchHeight = false,
   onSelectTask,
   onQuickCreateTask,
   onSubtaskToggled,
@@ -440,18 +458,37 @@ function DroppableColumn({
     defaultProjectId || projects[0]?.id || ''
   );
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedProjId && (defaultProjectId || projects[0]?.id)) {
+      setSelectedProjId(defaultProjectId || projects[0].id);
+    }
+  }, [defaultProjectId, projects, selectedProjId]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
+    if (submittingRef.current) return;
+    const trimmed = newTitle.trim();
+    if (!trimmed) {
+      setInlineError('Please enter a task title.');
+      return;
+    }
     const pid = defaultProjectId || selectedProjId || projects[0]?.id;
-    if (!pid) return;
+    submittingRef.current = true;
     setSubmitting(true);
+    setInlineError(null);
     try {
-      await onQuickCreateTask(columnId, newTitle.trim(), pid);
+      await onQuickCreateTask(columnId, trimmed, pid);
       setNewTitle('');
       setAdding(false);
+    } catch (err: unknown) {
+      setInlineError(
+        err instanceof Error ? err.message : 'Unable to create task.'
+      );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -479,7 +516,7 @@ function DroppableColumn({
     <section
       ref={setNodeRef}
       aria-label={`${title} column`}
-      className={`flex flex-col w-72 sm:w-80 shrink-0 rounded-xl border transition-colors ${
+      className={`flex flex-col w-72 sm:w-80 xl:w-auto xl:flex-1 xl:min-w-[220px] xl:shrink shrink-0 rounded-xl border transition-colors ${
         isOver
           ? 'bg-primary-soft/20 border-primary ring-2 ring-primary/25'
           : 'bg-surface-secondary/75 border-border'
@@ -526,9 +563,28 @@ function DroppableColumn({
             required
             autoFocus
             value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="Task title..."
+            onChange={(e) => {
+              setNewTitle(e.target.value);
+              if (inlineError) setInlineError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setAdding(false);
+                setInlineError(null);
+              }
+            }}
+            placeholder="Task title (press Enter to add)..."
           />
+          {!defaultProjectId && projects.length === 0 && (
+            <p className="text-[11px] text-text-muted">
+              Creates &ldquo;General&rdquo; project automatically
+            </p>
+          )}
+          {inlineError && (
+            <p role="alert" className="text-[11px] text-danger font-medium">
+              {inlineError}
+            </p>
+          )}
           {!defaultProjectId && projects.length > 1 && (
             <div>
               <label htmlFor={`add-proj-${droppableId}`} className="sr-only">
@@ -570,7 +626,13 @@ function DroppableColumn({
       )}
 
       {/* Sortable Cards Container */}
-      <div className="flex-1 p-2 space-y-2 min-h-[220px]">
+      <div
+        className={`flex-1 p-2 space-y-2 ${
+          stretchHeight
+            ? 'min-h-[300px] lg:min-h-[calc(100vh-300px)]'
+            : 'min-h-[220px]'
+        }`}
+      >
         <SortableContext
           items={tasks.map((t) => t.id)}
           strategy={verticalListSortingStrategy}
@@ -587,12 +649,11 @@ function DroppableColumn({
         </SortableContext>
 
         {tasks.length === 0 && !adding && (
-          <div className="h-28 rounded-lg border border-dashed border-border flex flex-col items-center justify-center text-text-muted text-xs gap-1.5">
-            <span className="text-[11px]">No items in {title}</span>
+          <div className="h-24 rounded-lg border border-dashed border-border flex items-center justify-center">
             <button
               type="button"
               onClick={() => setAdding(true)}
-              className="text-[11px] font-medium text-primary hover:underline"
+              className="text-xs font-medium text-text-muted hover:text-primary transition-colors"
             >
               + Add card
             </button>
@@ -845,6 +906,7 @@ export function KanbanBoard({
                       tasks={colTasks}
                       projects={projects}
                       defaultProjectId={lane.defaultProjectId}
+                      stretchHeight={swimlaneGroups.length === 1}
                       onSelectTask={onSelectTask}
                       onQuickCreateTask={onQuickCreateTask}
                       onSubtaskToggled={onSubtaskToggled}

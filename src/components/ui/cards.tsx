@@ -142,6 +142,7 @@ export function ProjectCard({
         <div className="flex items-start justify-between gap-2">
           <Link
             href={`/projects/${project.id}`}
+            prefetch={true}
             className="flex items-center gap-2 min-w-0 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary rounded"
           >
             <span
@@ -165,19 +166,17 @@ export function ProjectCard({
           </div>
         </div>
 
-        <p className="text-xs text-text-secondary line-clamp-2 min-h-[2rem]">
-          {project.description || 'No project description recorded.'}
-        </p>
+        {project.description && (
+          <p className="text-xs text-text-secondary line-clamp-2">
+            {project.description}
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {project.client ? (
+          {project.client && (
             <Badge variant="outline" size="xs">
               <Building2 className="w-2.5 h-2.5" aria-hidden="true" />
               {project.client.company || project.client.name}
-            </Badge>
-          ) : (
-            <Badge variant="secondary" size="xs">
-              Internal / Standalone
             </Badge>
           )}
           {project.githubRepo && (
@@ -278,6 +277,7 @@ export function ProjectCard({
             )}
             <Link
               href={`/projects/${project.id}`}
+              prefetch={true}
               className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline px-2 py-1"
             >
               <span>Workspace</span>

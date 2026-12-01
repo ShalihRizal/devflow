@@ -139,3 +139,21 @@ dialog::backdrop {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
+
+/* Cached SPA sub-tab view retention per modern-web-guidance */
+.spa-view-host {
+  position: relative;
+}
+
+.spa-view.inactive {
+  content-visibility: hidden;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+@supports not (content-visibility: hidden) {
+  .spa-view.inactive {
+    display: none;
+  }
+}

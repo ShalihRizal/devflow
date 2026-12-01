@@ -35,7 +35,6 @@ import {
   GitBranch,
   AlertCircle,
   X,
-  Info,
 } from 'lucide-react';
 import { format } from 'date-fns';
 
@@ -67,7 +66,7 @@ const STATUS_EXPLANATION: Record<string, string> = {
 function DepartmentPortalContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const initialKey = searchParams.get('key') || 'apex-lan-portal-2026';
+  const initialKey = searchParams.get('key') || '';
 
   const [accessKey, setAccessKey] = useState(initialKey);
   const [manualKeyInput, setManualKeyInput] = useState(initialKey);
@@ -91,6 +90,7 @@ function DepartmentPortalContent() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [submitBanner, setSubmitBanner] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -101,6 +101,9 @@ function DepartmentPortalContent() {
 
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const descInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const portalCacheRef = useRef<
+    Map<string, { client: ClientDTO; tickets: ClientTicketDTO[] }>
+  >(new Map());
 
   // Tracking & Reply State
   const [scopeFilter, setScopeFilter] = useState<'ALL' | 'DEPARTMENT' | 'SHARED'>('ALL');
@@ -108,6 +111,7 @@ function DepartmentPortalContent() {
   const [replyTicketId, setReplyTicketId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [postingReply, setPostingReply] = useState(false);
+  const postingReplyRef = useRef(false);
 
   useEffect(() => {
     const paramKey = searchParams.get('key');
@@ -118,23 +122,59 @@ function DepartmentPortalContent() {
   }, [searchParams, accessKey]);
 
   const loadPortalData = useCallback(async (keyToLoad: string) => {
-    setLoading(true);
+    const trimmedKey = keyToLoad.trim();
+    const cachedEntry = trimmedKey
+      ? portalCacheRef.current.get(trimmedKey)
+      : undefined;
+
+    if (cachedEntry) {
+      // Stale-while-revalidate: hydrate immediately from cache while refreshing silently
+      setActiveClient(cachedEntry.client);
+      setTickets(cachedEntry.tickets);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setPortalError(null);
     try {
-      const [clientsRes, projRes, portalRes] = await Promise.all([
+      const [clientsRes, projRes] = await Promise.all([
         fetch('/api/clients'),
         fetch('/api/projects'),
-        fetch(`/api/portal/tickets?accessKey=${encodeURIComponent(keyToLoad)}`),
       ]);
 
       const clientsData = await clientsRes.json();
       const projData = await projRes.json();
+
+      const clientsList: ClientDTO[] = clientsData.clients || [];
+      const projectsList: ProjectDTO[] = projData.projects || [];
+      setAllClients(clientsList);
+      setProjects(projectsList);
+
+      const resolvedKey = trimmedKey || clientsList[0]?.accessKey || '';
+      if (!resolvedKey) {
+        setActiveClient(null);
+        setTickets([]);
+        return;
+      }
+
+      if (!trimmedKey) {
+        setAccessKey(resolvedKey);
+        setManualKeyInput(resolvedKey);
+        const autoCached = portalCacheRef.current.get(resolvedKey);
+        if (autoCached) {
+          setActiveClient(autoCached.client);
+          setTickets(autoCached.tickets);
+          setLoading(false);
+        }
+      }
+
+      const portalRes = await fetch(
+        `/api/portal/tickets?accessKey=${encodeURIComponent(resolvedKey)}`
+      );
       const portalData = await portalRes.json();
 
-      if (clientsData.clients) setAllClients(clientsData.clients);
-      if (projData.projects) setProjects(projData.projects);
-
       if (!portalRes.ok || !portalData.client) {
+        portalCacheRef.current.delete(resolvedKey);
         setActiveClient(null);
         setTickets([]);
         setPortalError(
@@ -143,20 +183,32 @@ function DepartmentPortalContent() {
         return;
       }
 
+      const freshTickets: ClientTicketDTO[] = portalData.tickets || [];
       setActiveClient(portalData.client);
-      setTickets(portalData.tickets || []);
-      const clientProjs = (projData.projects || []).filter(
+      setTickets(freshTickets);
+      portalCacheRef.current.set(resolvedKey, {
+        client: portalData.client,
+        tickets: freshTickets,
+      });
+      if (portalCacheRef.current.size > 12) {
+        const oldestKey = portalCacheRef.current.keys().next().value;
+        if (oldestKey) portalCacheRef.current.delete(oldestKey);
+      }
+
+      const clientProjs = projectsList.filter(
         (p: ProjectDTO) => p.clientId === portalData.client.id
       );
       if (clientProjs.length > 0) {
         setProjectId(clientProjs[0].id);
-      } else if (projData.projects?.[0]) {
-        setProjectId(projData.projects[0].id);
+      } else if (projectsList[0]) {
+        setProjectId(projectsList[0].id);
       }
     } catch (err: unknown) {
-      setPortalError(
-        err instanceof Error ? err.message : 'Unable to load portal data.'
-      );
+      if (!cachedEntry) {
+        setPortalError(
+          err instanceof Error ? err.message : 'Unable to load portal data.'
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -227,6 +279,7 @@ function DepartmentPortalContent() {
 
   const handleSubmitTicket = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setSubmittedOnce(true);
     setSubmitBanner(null);
     setSubmitError(null);
@@ -244,6 +297,7 @@ function DepartmentPortalContent() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const res = await fetch('/api/portal/tickets', {
@@ -265,7 +319,16 @@ function DepartmentPortalContent() {
         setSubmitError(data.error || 'Failed to submit department request.');
         return;
       }
-      setTickets((prev) => [data.ticket, ...prev]);
+      setTickets((prev) => {
+        const next = [data.ticket, ...prev];
+        if (activeClient) {
+          portalCacheRef.current.set(accessKey.trim() || activeClient.accessKey, {
+            client: activeClient,
+            tickets: next,
+          });
+        }
+        return next;
+      });
       setTitle('');
       setDescription('');
       setAttachments([]);
@@ -279,12 +342,14 @@ function DepartmentPortalContent() {
     } catch {
       setSubmitError('Network error while submitting request.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handlePostReply = async (ticketId: string) => {
-    if (!replyDraft.trim()) return;
+    if (postingReplyRef.current || !replyDraft.trim()) return;
+    postingReplyRef.current = true;
     setPostingReply(true);
     try {
       const res = await fetch('/api/portal/tickets', {
@@ -299,13 +364,24 @@ function DepartmentPortalContent() {
       });
       const data = await res.json();
       if (res.ok && data.ticket) {
-        setTickets((prev) =>
-          prev.map((tk) => (tk.id === ticketId ? data.ticket : tk))
-        );
+        setTickets((prev) => {
+          const next = prev.map((tk) => (tk.id === ticketId ? data.ticket : tk));
+          if (activeClient) {
+            portalCacheRef.current.set(
+              accessKey.trim() || activeClient.accessKey,
+              {
+                client: activeClient,
+                tickets: next,
+              }
+            );
+          }
+          return next;
+        });
         setReplyDraft('');
         setReplyTicketId(null);
       }
     } finally {
+      postingReplyRef.current = false;
       setPostingReply(false);
     }
   };
@@ -345,7 +421,7 @@ function DepartmentPortalContent() {
     <div className="min-h-screen bg-app text-text-primary selection:bg-primary-soft">
       {/* Top Bar */}
       <header className="border-b border-border bg-surface sticky top-0 z-20">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="w-full px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center shadow-xs shrink-0">
               <ShieldCheck className="w-4 h-4 text-white" />
@@ -353,16 +429,12 @@ function DepartmentPortalContent() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-sm font-semibold text-text-primary tracking-tight">
-                  DevFlow Department Request Portal
+                  Department Request Portal
                 </h1>
                 <Badge variant="primary-light" size="xs">
-                  Internal LAN Intake
+                  LAN Intake
                 </Badge>
               </div>
-              <p className="text-[11px] text-text-secondary">
-                Internal company department submissions · Track engineering
-                progress live
-              </p>
             </div>
           </div>
 
@@ -387,11 +459,15 @@ function DepartmentPortalContent() {
                 }}
                 className="w-auto max-w-[240px]"
               >
-                {allClients.map((cl) => (
-                  <option key={cl.id} value={cl.accessKey}>
-                    {cl.company || cl.name} ({cl.accessKey})
-                  </option>
-                ))}
+                {allClients.length === 0 ? (
+                  <option value="">No departments configured</option>
+                ) : (
+                  allClients.map((cl) => (
+                    <option key={cl.id} value={cl.accessKey}>
+                      {cl.company || cl.name} ({cl.accessKey})
+                    </option>
+                  ))
+                )}
               </Select>
             </div>
 
@@ -431,27 +507,19 @@ function DepartmentPortalContent() {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-        {/* Shared LAN Portal & Privacy Model Disclosure */}
-        <div className="px-3.5 py-2.5 rounded-lg bg-surface border border-border flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
-          <div className="flex items-start sm:items-center gap-2">
-            <Info className="w-4 h-4 text-info shrink-0 mt-0.5 sm:mt-0" />
-            <span>
-              <strong className="font-medium text-text-primary">
-                Shared LAN Department Intake
-              </strong>{' '}
-              — Restricted requests stay scoped to the active department portal
-              key; Shared Workspace requests appear across participating
-              departments. Internal engineering notes remain hidden from portal
-              responses.
-            </span>
-          </div>
-          {activeClient && (
-            <span className="font-mono text-[11px] text-primary shrink-0">
-              Key: {activeClient.accessKey}
-            </span>
-          )}
-        </div>
+      <main className="w-full px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+        {!loading && allClients.length === 0 && !portalError && (
+          <Card className="p-5 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-medium text-text-primary">
+              No departments configured
+            </p>
+            <Link href="/clients?tab=portals">
+              <Button variant="primary" size="sm">
+                Configure Departments
+              </Button>
+            </Link>
+          </Card>
+        )}
 
         {portalError && (
           <Card className="p-5 border-danger/30 bg-danger-soft/40">
@@ -466,22 +534,18 @@ function DepartmentPortalContent() {
           {/* Left Column: Request Submission Form */}
           <section className="lg:col-span-5">
             <Card className="p-5 space-y-4">
-              <div>
-                <Badge variant="primary-light" size="xs">
-                  {activeClient?.company ||
-                    activeClient?.name ||
-                    'Department Request Portal'}
-                </Badge>
+              <div className="flex items-center justify-between gap-2">
                 <h2
                   id="dept-submit-heading"
-                  className="text-base font-semibold text-text-primary tracking-tight mt-2"
+                  className="text-base font-semibold text-text-primary tracking-tight"
                 >
-                  Submit Department Request or Bug Report
+                  Submit Request
                 </h2>
-                <p className="text-xs text-text-secondary mt-0.5 leading-relaxed">
-                  Fields marked with <span aria-hidden="true">*</span> are
-                  required. Submissions route straight to engineering triage.
-                </p>
+                {activeClient && (
+                  <Badge variant="primary-light" size="xs">
+                    {activeClient.company || activeClient.name}
+                  </Badge>
+                )}
               </div>
 
               {submitBanner && (
@@ -653,9 +717,6 @@ function DepartmentPortalContent() {
                           <Lock className="w-3 h-3 text-primary" />
                           Department Only
                         </span>
-                        <span className="text-[11px] text-text-secondary block mt-0.5">
-                          Visible to your department &amp; engineering triage.
-                        </span>
                       </div>
                     </label>
 
@@ -680,9 +741,6 @@ function DepartmentPortalContent() {
                         <span className="font-semibold flex items-center gap-1 text-text-primary">
                           <Globe className="w-3 h-3 text-info" />
                           Shared Workspace
-                        </span>
-                        <span className="text-[11px] text-text-secondary block mt-0.5">
-                          Discoverable across other LAN departments.
                         </span>
                       </div>
                     </label>
@@ -745,14 +803,10 @@ function DepartmentPortalContent() {
                     onBlur={() => setTouchedDesc(true)}
                     aria-invalid={descInvalid}
                     aria-describedby={
-                      descInvalid ? 'ticket-desc-error' : 'ticket-desc-hint'
+                      descInvalid ? 'ticket-desc-error' : undefined
                     }
-                    placeholder="Describe what occurred, steps to reproduce, expected behavior, or business impact..."
+                    placeholder="Describe steps, expected behavior, or impact..."
                   />
-                  <span id="ticket-desc-hint" className="text-[11px] text-text-muted">
-                    Include exact screen names, order IDs, or expected behavior
-                    when reporting bugs.
-                  </span>
                   {descInvalid && (
                     <span
                       id="ticket-desc-error"
@@ -842,17 +896,9 @@ function DepartmentPortalContent() {
           {/* Right Column: Live Department Request Tracker */}
           <section className="lg:col-span-7 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-text-primary tracking-tight">
-                  Submitted Requests &amp; Engineering Progress
-                </h2>
-                <p className="text-xs text-text-secondary">
-                  Viewing accessible requests for{' '}
-                  <strong className="text-text-primary">
-                    {activeClient?.company || activeClient?.name || 'Portal'}
-                  </strong>
-                </p>
-              </div>
+              <h2 className="text-base font-semibold text-text-primary tracking-tight">
+                Submitted Requests
+              </h2>
               <Badge variant="outline" size="sm">
                 {filteredTickets.length} shown
               </Badge>
@@ -900,10 +946,7 @@ function DepartmentPortalContent() {
             {loading ? (
               <LoadingState label="Loading department requests..." />
             ) : filteredTickets.length === 0 ? (
-              <EmptyState
-                title="No requests in this view"
-                description="Use the form on the left to submit a request or switch visibility filter."
-              />
+              <EmptyState title="No requests" />
             ) : (
               <div className="space-y-3.5">
                 {filteredTickets.map((t) => {

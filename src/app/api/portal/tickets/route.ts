@@ -363,7 +363,7 @@ export async function PATCH(req: NextRequest) {
       const targetAssignee =
         typeof assignedEngineer === 'string' && assignedEngineer.trim()
           ? assignedEngineer.trim()
-          : existing.assignedEngineer || 'Alex (Lead)';
+          : existing.assignedEngineer || null;
 
       const priorityMap: Record<string, string> = {
         LOW: 'LOW',
@@ -427,7 +427,7 @@ export async function PATCH(req: NextRequest) {
             convertedTaskId: createdTask.id,
             updates: {
               create: {
-                authorName: targetAssignee,
+                authorName: targetAssignee || 'Engineering Team',
                 kind: 'SYSTEM',
                 visibility: 'DEPARTMENT_VISIBLE',
                 message: `Accepted and promoted to engineering task "${createdTask.title}".`,

@@ -25,7 +25,6 @@ import {
   ArrowRight,
   ExternalLink,
   Clock,
-  Info,
   CalendarRange,
   Building2,
 } from 'lucide-react';
@@ -183,16 +182,14 @@ export default function OverviewPage() {
   return (
     <div className="space-y-6">
       {/* Workspace Overview Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1 max-w-2xl">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-lg font-semibold text-text-primary tracking-tight">
             Workspace Overview
           </h1>
-          <p className="text-[13px] text-text-secondary">
-            Engineering command center on Dell PowerEdge R750 · managing{' '}
-            {projects.length} projects, {accounts.length} GitHub accounts, and
-            internal requests across {clients.length} company departments.
-          </p>
+          <span className="hidden sm:inline text-xs font-mono text-text-muted">
+            {linkedRepos.length} repos · {syncedTasksCount} synced
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -232,28 +229,6 @@ export default function OverviewPage() {
             <span>New Task</span>
           </Button>
         </div>
-      </div>
-
-      {/* Subtle Development / Sample Data Indicator */}
-      <div className="px-3.5 py-2.5 rounded-lg bg-surface border border-border flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
-        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-          <Info
-            className="w-4 h-4 text-info shrink-0 mt-0.5 sm:mt-0"
-            aria-hidden="true"
-          />
-          <span>
-            <strong className="font-medium text-text-primary">
-              Local Development Workspace
-            </strong>{' '}
-            — Counts reflect your local PowerEdge SQLite database (including
-            sample seed records), not verified production telemetry. Internal
-            departments use the Department Request Portal; external clients
-            remain on WhatsApp.
-          </span>
-        </div>
-        <span className="text-[11px] font-mono text-text-muted shrink-0">
-          {linkedRepos.length} linked repos · {syncedTasksCount} GitHub issues
-        </span>
       </div>
 
       {/* Operational Metrics (4 Clickable Cards) */}
@@ -308,19 +283,11 @@ export default function OverviewPage() {
           {/* My Tasks */}
           <Card>
             <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b border-border-subtle py-3.5">
-              <div>
-                <div className="flex items-center gap-2">
-                  <CardTitle>My Tasks</CardTitle>
-                  <Badge variant="outline" size="xs">
-                    {openTasks.length} open
-                  </Badge>
-                </div>
-                <p className="text-xs text-text-secondary mt-0.5">
-                  Prioritized active work · {inProgressTasks.length} in flight
-                  {overdueTasks.length > 0
-                    ? ` · ${overdueTasks.length} overdue`
-                    : ''}
-                </p>
+              <div className="flex items-center gap-2">
+                <CardTitle>My Tasks</CardTitle>
+                <Badge variant="outline" size="xs">
+                  {openTasks.length} open
+                </Badge>
               </div>
               <div className="flex items-center gap-3 shrink-0">
                 <Link
@@ -343,7 +310,6 @@ export default function OverviewPage() {
               {prioritizedTasks.length === 0 ? (
                 <EmptyState
                   title="No open tasks"
-                  description="All engineering tasks are complete or none have been created yet."
                   action={
                     <Button
                       variant="primary"
@@ -384,13 +350,7 @@ export default function OverviewPage() {
           {/* Project Health & Progress */}
           <Card>
             <CardHeader className="flex-row items-center justify-between space-y-0 border-b border-border-subtle py-3.5">
-              <div>
-                <CardTitle>Project Health &amp; Progress</CardTitle>
-                <p className="text-xs text-text-secondary mt-0.5">
-                  Completion across internal engineering and tracked client
-                  projects
-                </p>
-              </div>
+              <CardTitle>Project Health &amp; Progress</CardTitle>
               <Link
                 href="/projects"
                 className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1 shrink-0"
@@ -402,8 +362,7 @@ export default function OverviewPage() {
             <CardContent className="pt-4">
               {projects.length === 0 ? (
                 <EmptyState
-                  title="No projects configured"
-                  description="Create a project and optionally connect a GitHub repository."
+                  title="No projects"
                   action={
                     <Button
                       variant="secondary"
@@ -507,12 +466,7 @@ export default function OverviewPage() {
           {/* Upcoming Milestones */}
           <Card>
             <CardHeader className="flex-row items-center justify-between space-y-0 border-b border-border-subtle py-3.5">
-              <div>
-                <CardTitle>Upcoming Milestones</CardTitle>
-                <p className="text-xs text-text-secondary mt-0.5">
-                  Delivery checkpoints across active engineering roadmaps
-                </p>
-              </div>
+              <CardTitle>Upcoming Milestones</CardTitle>
               <Link
                 href="/roadmap"
                 className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1 shrink-0"
@@ -524,15 +478,13 @@ export default function OverviewPage() {
             <CardContent className="pt-4">
               {upcomingMilestones.length === 0 ? (
                 <div className="py-4 text-center space-y-2">
-                  <p className="text-xs text-text-secondary">
-                    No active milestones scheduled yet.
-                  </p>
+                  <p className="text-xs text-text-muted">No upcoming milestones</p>
                   <Link
                     href="/roadmap"
                     className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                   >
                     <CalendarRange className="w-3.5 h-3.5" />
-                    <span>Schedule milestones in Roadmap →</span>
+                    <span>Open Roadmap →</span>
                   </Link>
                 </div>
               ) : (
@@ -606,18 +558,13 @@ export default function OverviewPage() {
           {/* Incoming Department Requests */}
           <Card>
             <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b border-border-subtle py-3.5">
-              <div>
-                <div className="flex items-center gap-2">
-                  <CardTitle>Incoming Department Requests</CardTitle>
-                  {pendingTickets.length > 0 && (
-                    <Badge variant="warning-light" size="xs">
-                      {pendingTickets.length} pending
-                    </Badge>
-                  )}
-                </div>
-                <p className="text-xs text-text-secondary mt-0.5">
-                  Internal department submissions awaiting triage or delivery
-                </p>
+              <div className="flex items-center gap-2">
+                <CardTitle>Incoming Department Requests</CardTitle>
+                {pendingTickets.length > 0 && (
+                  <Badge variant="warning-light" size="xs">
+                    {pendingTickets.length} pending
+                  </Badge>
+                )}
               </div>
               <Link
                 href="/clients?tab=requests"
@@ -629,17 +576,15 @@ export default function OverviewPage() {
             </CardHeader>
             <CardContent className="pt-3 divide-y divide-border-subtle">
               {prioritizedTickets.length === 0 ? (
-                <div className="py-5 text-center space-y-2">
-                  <p className="text-xs text-text-secondary">
-                    No department requests submitted yet.
-                  </p>
+                <div className="py-4 text-center space-y-2">
+                  <p className="text-xs text-text-muted">No requests</p>
                   <Button
                     variant="secondary"
                     size="xs"
                     onClick={openCreateRequestModal}
                   >
                     <Plus className="w-3 h-3" />
-                    <span>Log Department Request</span>
+                    <span>New Request</span>
                   </Button>
                 </div>
               ) : (
@@ -722,8 +667,8 @@ export default function OverviewPage() {
             </CardHeader>
             <CardContent className="pt-3 space-y-2.5">
               {accounts.length === 0 ? (
-                <p className="text-xs text-text-secondary py-2">
-                  No GitHub PAT accounts connected yet.
+                <p className="text-xs text-text-muted py-2">
+                  No accounts connected
                 </p>
               ) : (
                 accounts.map((acc) => (
@@ -773,8 +718,8 @@ export default function OverviewPage() {
             </CardHeader>
             <CardContent className="pt-3 divide-y divide-border-subtle">
               {recentActivity.length === 0 ? (
-                <p className="text-xs text-text-secondary py-4 text-center">
-                  No recorded task or request activity yet.
+                <p className="text-xs text-text-muted py-4 text-center">
+                  No activity yet
                 </p>
               ) : (
                 recentActivity.map((act) => (

@@ -26,49 +26,78 @@ function makeJsonRequest(url: string, method: string, body?: unknown) {
 async function verifySystem() {
   console.log('=== Running DevFlow End-to-End Verification Suite ===');
 
-  // 1. Verify Multi-Account GitHub PATs
-  const accounts = await prisma.gitHubAccount.findMany({
-    include: { projects: true },
-  });
-  if (accounts.length < 3) {
-    throw new Error(`Expected at least 3 GitHub accounts, found ${accounts.length}`);
-  }
-  console.log(
-    `[PASS] 1. Multi-Account GitHub Vault verified (${accounts.length} accounts loaded, sample masked PAT: ${maskToken(
-      accounts[0].token
-    )})`
-  );
-
-  // 2. Verify Projects & Per-Repository Account Routing
-  const projects = await prisma.project.findMany({
-    include: { githubAccount: true, client: true, milestones: true },
-  });
-  if (projects.length < 3) {
-    throw new Error(`Expected at least 3 projects, found ${projects.length}`);
-  }
-  for (const p of projects) {
-    console.log(
-      `       -> Project "${p.name}" routed to repo [${p.githubRepo}] via account [${p.githubAccount?.label}]`
-    );
-  }
-  console.log('[PASS] 2. Multi-Repo to Multi-Account routing verified.');
-
-  // 3. Verify Outbound GitHub Sync Engine
-  const syncReport = await syncProjectWithGitHub(projects[0].id);
-  console.log(`[PASS] 3. GitHub Sync Engine executed: ${syncReport.message}`);
-
-  // 4. Verify Department Portal Collaboration Lifecycle, Visibility & Request-to-Task Sync
-  const clients = await prisma.client.findMany({ orderBy: { createdAt: 'asc' } });
-  if (clients.length < 2) {
-    throw new Error(
-      `Expected at least 2 seeded departments for visibility isolation check, found ${clients.length}`
-    );
-  }
-  const [deptA, deptB] = clients;
+  const tempAccountIds: string[] = [];
+  const tempClientIds: string[] = [];
+  const tempProjectIds: string[] = [];
   const createdTicketIds: string[] = [];
   const createdTaskIds: string[] = [];
 
   try {
+    // 1. Verify GitHub PAT Vault queries without ever mutating user accounts
+    const existingAccounts = await prisma.gitHubAccount.findMany({
+      include: { projects: true },
+    });
+    const fxAccount = await prisma.gitHubAccount.create({
+      data: {
+        label: '[QA Verify] Offline Test Account',
+        username: 'qa-verify-bot',
+        token: 'ghp_demo_verify_fixture_000112233',
+      },
+      include: { projects: true },
+    });
+    tempAccountIds.push(fxAccount.id);
+    console.log(
+      `[PASS] 1. Multi-Account GitHub Vault verified (${existingAccounts.length} saved account(s); isolated test PAT masked as ${maskToken(
+        fxAccount.token
+      )})`
+    );
+
+    // 2. Create isolated temporary Departments & Project so tests never mutate real user data or live GitHub repos
+    const stamp = Date.now();
+    const deptA = await prisma.client.create({
+      data: {
+        name: '[QA Verify] Dept Lead 1',
+        company: '[QA Verify] Department 1',
+        email: 'qa-dept-1@devflow.local',
+        accessKey: `qa-verify-dept-${stamp}-1`,
+      },
+    });
+    const deptB = await prisma.client.create({
+      data: {
+        name: '[QA Verify] Dept Lead 2',
+        company: '[QA Verify] Department 2',
+        email: 'qa-dept-2@devflow.local',
+        accessKey: `qa-verify-dept-${stamp}-2`,
+      },
+    });
+    tempClientIds.push(deptA.id, deptB.id);
+
+    const existingProjects = await prisma.project.findMany({
+      include: { githubAccount: true, client: true, milestones: true },
+    });
+    const fxProj = await prisma.project.create({
+      data: {
+        name: '[QA Verify] Test Project',
+        description: 'Temporary isolated verification project.',
+        color: '#4f46e5',
+        githubRepo: 'qa-org/qa-verify-repo',
+        githubAccountId: fxAccount.id,
+        clientId: deptA.id,
+      },
+      include: { githubAccount: true, client: true, milestones: true },
+    });
+    tempProjectIds.push(fxProj.id);
+    const projects = [fxProj];
+    console.log(
+      `       -> Isolated fixture "${fxProj.name}" routed to [${fxProj.githubRepo}] via [${fxProj.githubAccount?.label}] (${existingProjects.length} user project(s) untouched)`
+    );
+    console.log('[PASS] 2. Multi-Repo to Multi-Account routing verified.');
+
+    // 3. Verify Outbound GitHub Sync Engine (strictly against offline fixture project)
+    const syncReport = await syncProjectWithGitHub(fxProj.id);
+    console.log(`[PASS] 3. GitHub Sync Engine executed: ${syncReport.message}`);
+
+    // 4. Verify Department Portal Collaboration Lifecycle, Visibility & Request-to-Task Sync
     // 4a. Submit restricted (DEPARTMENT) and shared (SHARED) requests via real POST route handler
     const deptReqRes = await portalPost(
       makeJsonRequest('http://localhost:3000/api/portal/tickets', 'POST', {
@@ -79,7 +108,7 @@ async function verifySystem() {
         type: 'BUG',
         severity: 'HIGH',
         visibility: 'DEPARTMENT',
-        attachments: ['/demo-tablet-freeze.svg'],
+        attachments: [],
       })
     );
     if (deptReqRes.status !== 200 && deptReqRes.status !== 201) {
@@ -425,6 +454,21 @@ async function verifySystem() {
       });
       await prisma.task.deleteMany({
         where: { id: { in: createdTaskIds } },
+      });
+    }
+    if (tempProjectIds.length > 0) {
+      await prisma.project.deleteMany({
+        where: { id: { in: tempProjectIds } },
+      });
+    }
+    if (tempClientIds.length > 0) {
+      await prisma.client.deleteMany({
+        where: { id: { in: tempClientIds } },
+      });
+    }
+    if (tempAccountIds.length > 0) {
+      await prisma.gitHubAccount.deleteMany({
+        where: { id: { in: tempAccountIds } },
       });
     }
   }

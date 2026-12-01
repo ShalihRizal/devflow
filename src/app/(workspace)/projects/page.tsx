@@ -181,15 +181,14 @@ export default function ProjectsPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-2.5">
           <h1 className="text-lg font-semibold text-text-primary tracking-tight">
             Projects
           </h1>
-          <p className="text-[13px] text-text-secondary">
-            Engineering workspaces across internal initiatives and client
-            deliveries on PowerEdge R750 · {projects.length} total projects.
-          </p>
+          <span className="text-xs font-mono text-text-muted">
+            {projects.length} total
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -309,7 +308,6 @@ export default function ProjectsPage() {
         <EmptyState
           icon={<FolderKanban className="w-5 h-5" />}
           title="No matching projects"
-          description="Create a new project or reset your filters."
           action={
             projects.length > 0 ? (
               <Button variant="secondary" size="sm" onClick={resetFilters}>
@@ -454,6 +452,7 @@ export default function ProjectsPage() {
                     <td className="py-3 px-4">
                       <Link
                         href={`/projects/${project.id}`}
+                        prefetch={true}
                         className="flex items-start gap-2.5 group"
                       >
                         <span
@@ -485,9 +484,7 @@ export default function ProjectsPage() {
                           {project.client.company || project.client.name}
                         </Badge>
                       ) : (
-                        <span className="text-xs text-text-muted">
-                          Internal / Standalone
-                        </span>
+                        <span className="text-xs text-text-muted">—</span>
                       )}
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
@@ -551,7 +548,7 @@ export default function ProjectsPage() {
                               new Date(health.lastActivityAt),
                               { addSuffix: true }
                             )
-                          : 'No activity'}
+                          : '—'}
                       </div>
                       <span className="text-[11px] text-text-muted">
                         {syncMeta.label}
@@ -584,7 +581,10 @@ export default function ProjectsPage() {
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </Button>
-                        <Link href={`/projects/${project.id}`}>
+                        <Link
+                          href={`/projects/${project.id}`}
+                          prefetch={true}
+                        >
                           <Button variant="secondary" size="xs">
                             Open
                           </Button>

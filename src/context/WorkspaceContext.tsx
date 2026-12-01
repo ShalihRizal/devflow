@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -20,12 +21,23 @@ import {
   Severity,
   TicketVisibility,
 } from '@/lib/types';
+import dynamic from 'next/dynamic';
 import { ToastMessage, ToastViewport } from '@/components/ui/feedback';
-import { TaskDetailModal } from '@/components/TaskDetailModal';
-import { ProjectFormModal } from '@/components/ProjectFormModal';
 import { Modal } from '@/components/ui/overlays';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+
+const TaskDetailModal = dynamic(
+  () =>
+    import('@/components/TaskDetailModal').then((m) => m.TaskDetailModal),
+  { ssr: false }
+);
+
+const ProjectFormModal = dynamic(
+  () =>
+    import('@/components/ProjectFormModal').then((m) => m.ProjectFormModal),
+  { ssr: false }
+);
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
@@ -35,7 +47,7 @@ interface CreateTaskPayload {
   status: TaskStatus;
   priority: Priority;
   type: TaskType;
-  projectId: string;
+  projectId?: string;
   milestoneId?: string | null;
   assignee?: string | null;
   labels?: string[];
@@ -71,7 +83,7 @@ interface WorkspaceContextValue {
   showToast: (message: string, variant?: ToastMessage['variant']) => void;
   refreshAll: () => Promise<void>;
   moveTask: (taskId: string, newStatus: TaskStatus, newOrder: number) => Promise<void>;
-  quickCreateTask: (status: TaskStatus, title: string, projectId: string) => Promise<void>;
+  quickCreateTask: (status: TaskStatus, title: string, projectId?: string) => Promise<void>;
   createFullTask: (payload: CreateTaskPayload) => Promise<void>;
   toggleSubtask: (taskId: string, subtaskId: string, completed: boolean) => Promise<void>;
   addSubtask: (taskId: string, title: string) => Promise<void>;
@@ -147,12 +159,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [newType, setNewType] = useState<TaskType>('TASK');
   const [newProjectId, setNewProjectId] = useState('');
   const [newMilestoneId, setNewMilestoneId] = useState('');
-  const [newAssignee, setNewAssignee] = useState('Alex (Lead)');
+  const [newAssignee, setNewAssignee] = useState('');
   const [newLabelsText, setNewLabelsText] = useState('');
   const [newStartDate, setNewStartDate] = useState('');
   const [newDueDate, setNewDueDate] = useState('');
   const [newSubtasksText, setNewSubtasksText] = useState('');
   const [pushNewToGh, setPushNewToGh] = useState(true);
+  const [creatingTask, setCreatingTask] = useState(false);
+  const creatingTaskRef = useRef(false);
 
   // Create Department Request Modal form state
   const [reqDeptId, setReqDeptId] = useState('');
@@ -164,6 +178,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [reqVisibility, setReqVisibility] =
     useState<TicketVisibility>('DEPARTMENT');
   const [savingReq, setSavingReq] = useState(false);
+  const savingReqRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -262,6 +277,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     refreshAll();
   }, [refreshAll]);
 
+  // Periodically refresh local UI state while tab is visible to surface server-side 24/7 GitHub sync updates
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshAll();
+      }
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [refreshAll]);
+
   const moveTask = useCallback(
     async (taskId: string, newStatusVal: TaskStatus, newOrderVal: number) => {
       let snapshot: TaskDTO[] = [];
@@ -302,30 +327,70 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [refreshAll, showToast]
   );
 
+  const ensureTargetProjectId = useCallback(
+    async (preferredProjectId?: string): Promise<string> => {
+      if (preferredProjectId) return preferredProjectId;
+      if (projects[0]?.id) return projects[0].id;
+
+      const res = await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'General',
+          description: 'Default workspace project for quick tasks',
+          color: '#4F46E5',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.project?.id) {
+        throw new Error(data.error || 'Failed to create default project');
+      }
+      setProjects((prev) =>
+        prev.some((p) => p.id === data.project.id)
+          ? prev
+          : [...prev, data.project]
+      );
+      return data.project.id;
+    },
+    [projects]
+  );
+
   const quickCreateTask = useCallback(
-    async (status: TaskStatus, title: string, projectId: string) => {
+    async (status: TaskStatus, title: string, projectId?: string) => {
+      const bootstrappedDefault = !projectId && projects.length === 0;
+      const targetProjectId = await ensureTargetProjectId(projectId);
+
       const res = await fetch('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title,
           status,
-          projectId,
+          projectId: targetProjectId,
           priority: 'MEDIUM',
           type: 'TASK',
         }),
       });
       const data = await res.json();
-      if (data.task) {
-        setTasks((prev) => [...prev, data.task]);
-        showToast(`Created card "${title}"`, 'success');
+      if (!res.ok || !data.task) {
+        const msg = data.error || 'Failed to create card';
+        showToast(msg, 'error');
+        throw new Error(msg);
       }
+      setTasks((prev) => [...prev, data.task]);
+      showToast(
+        bootstrappedDefault
+          ? `Created "General" project & card "${title}"`
+          : `Created card "${title}"`,
+        'success'
+      );
     },
-    [showToast]
+    [ensureTargetProjectId, projects.length, showToast]
   );
 
   const createFullTask = useCallback(
     async (payload: CreateTaskPayload) => {
+      const targetProjectId = await ensureTargetProjectId(payload.projectId);
       const res = await fetch('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -335,7 +400,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           status: payload.status,
           priority: payload.priority,
           type: payload.type,
-          projectId: payload.projectId,
+          projectId: targetProjectId,
           milestoneId: payload.milestoneId || null,
           assignee: payload.assignee?.trim() || null,
           labels: payload.labels || [],
@@ -346,10 +411,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       });
       const data = await res.json();
       if (!res.ok || !data.task) {
-        showToast(data.error || 'Failed to create task', 'error');
-        return;
+        const msg = data.error || 'Failed to create task';
+        showToast(msg, 'error');
+        throw new Error(msg);
       }
-      if (payload.pushToGitHub) {
+      if (payload.pushToGitHub && data.task.project?.githubRepo) {
         await fetch('/api/github/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -362,7 +428,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       await refreshAll();
       showToast('Task created successfully', 'success');
     },
-    [refreshAll, showToast]
+    [ensureTargetProjectId, refreshAll, showToast]
   );
 
   const toggleSubtask = useCallback(
@@ -594,8 +660,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingTaskRef.current || !newTitle.trim()) return;
     const targetProjectId = newProjectId || projects[0]?.id;
-    if (!newTitle.trim() || !targetProjectId) return;
+
+    creatingTaskRef.current = true;
+    setCreatingTask(true);
 
     const subtasksList = newSubtasksText
       .split('\n')
@@ -606,28 +675,38 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       .map((s) => s.trim())
       .filter(Boolean);
 
-    await createFullTask({
-      title: newTitle.trim(),
-      description: newDesc.trim() || null,
-      status: newStatus,
-      priority: newPriority,
-      type: newType,
-      projectId: targetProjectId,
-      milestoneId: newMilestoneId || null,
-      assignee: newAssignee.trim() || null,
-      labels: parsedLabels,
-      startDate: newStartDate || null,
-      dueDate: newDueDate || null,
-      subtasks: subtasksList,
-      pushToGitHub: pushNewToGh,
-    });
+    try {
+      await createFullTask({
+        title: newTitle.trim(),
+        description: newDesc.trim() || null,
+        status: newStatus,
+        priority: newPriority,
+        type: newType,
+        projectId: targetProjectId,
+        milestoneId: newMilestoneId || null,
+        assignee: newAssignee.trim() || null,
+        labels: parsedLabels,
+        startDate: newStartDate || null,
+        dueDate: newDueDate || null,
+        subtasks: subtasksList,
+        pushToGitHub: pushNewToGh,
+      });
 
-    setNewTitle('');
-    setNewDesc('');
-    setNewMilestoneId('');
-    setNewLabelsText('');
-    setNewSubtasksText('');
-    setShowCreateModal(false);
+      setNewTitle('');
+      setNewDesc('');
+      setNewMilestoneId('');
+      setNewLabelsText('');
+      setNewSubtasksText('');
+      setShowCreateModal(false);
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error ? err.message : 'Unable to create task',
+        'error'
+      );
+    } finally {
+      creatingTaskRef.current = false;
+      setCreatingTask(false);
+    }
   };
 
   const openCreateProjectModal = useCallback(() => {
@@ -648,9 +727,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const handleCreateRequestSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingReqRef.current) return;
     const deptId = reqDeptId || clients[0]?.id;
     const targetProject = reqProjectId || projects[0]?.id;
     if (!deptId || !targetProject || !reqTitle.trim() || !reqDesc.trim()) return;
+    savingReqRef.current = true;
     setSavingReq(true);
     try {
       const res = await fetch('/api/portal/tickets', {
@@ -682,16 +763,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         'success'
       );
     } finally {
+      savingReqRef.current = false;
       setSavingReq(false);
     }
   };
 
   const knownAssignees = Array.from(
     new Set(
-      [
-        'Alex (Lead)',
-        ...tasks.map((t) => t.assignee).filter((a): a is string => Boolean(a)),
-      ].map((s) => s.trim())
+      tasks
+        .map((t) => t.assignee)
+        .filter((a): a is string => Boolean(a && a.trim()))
+        .map((s) => s.trim())
     )
   ).filter(Boolean);
 
@@ -738,43 +820,44 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       {children}
 
       {/* Global Task Detail Modal */}
-      <TaskDetailModal
-        task={selectedTask}
-        projects={projects}
-        knownAssignees={knownAssignees}
-        originTicketFull={
-          selectedTask?.originTicket
-            ? tickets.find((tk) => tk.id === selectedTask.originTicket?.id) ||
-              null
-            : null
-        }
-        onClose={() => setSelectedTask(null)}
-        onTaskUpdated={(updated) => {
-          setTasks((prev) =>
-            prev.map((t) => (t.id === updated.id ? updated : t))
-          );
-          refreshAll();
-          showToast('Task updated', 'success');
-        }}
-        onTaskDeleted={async (taskId) => {
-          await fetch(`/api/tasks?id=${encodeURIComponent(taskId)}`, {
-            method: 'DELETE',
-          });
-          setTasks((prev) => prev.filter((t) => t.id !== taskId));
-          showToast('Task deleted', 'info');
-        }}
-        onSubtaskToggled={toggleSubtask}
-        onSubtaskAdded={addSubtask}
-        onSubtaskDeleted={deleteSubtask}
-        onPushToGitHub={pushTaskToGitHub}
-      />
+      {selectedTask && (
+        <TaskDetailModal
+          task={selectedTask}
+          projects={projects}
+          knownAssignees={knownAssignees}
+          originTicketFull={
+            selectedTask.originTicket
+              ? tickets.find((tk) => tk.id === selectedTask.originTicket?.id) ||
+                null
+              : null
+          }
+          onClose={() => setSelectedTask(null)}
+          onTaskUpdated={(updated) => {
+            setTasks((prev) =>
+              prev.map((t) => (t.id === updated.id ? updated : t))
+            );
+            refreshAll();
+            showToast('Task updated', 'success');
+          }}
+          onTaskDeleted={async (taskId) => {
+            await fetch(`/api/tasks?id=${encodeURIComponent(taskId)}`, {
+              method: 'DELETE',
+            });
+            setTasks((prev) => prev.filter((t) => t.id !== taskId));
+            showToast('Task deleted', 'info');
+          }}
+          onSubtaskToggled={toggleSubtask}
+          onSubtaskAdded={addSubtask}
+          onSubtaskDeleted={deleteSubtask}
+          onPushToGitHub={pushTaskToGitHub}
+        />
+      )}
 
       {/* Global Create Task / Bug Modal */}
       <Modal
         open={showCreateModal}
         onClose={() => setShowCreateModal(false)}
         title="Create Task or Bug Report"
-        subtitle="Add to Kanban board, attach subtasks, and optionally push to GitHub Issues"
       >
         <form onSubmit={handleCreateSubmit} className="space-y-4">
           <div className="flex flex-col gap-1.5">
@@ -812,11 +895,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
                   setNewMilestoneId('');
                 }}
               >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.githubRepo || 'Local'})
-                  </option>
-                ))}
+                {projects.length === 0 ? (
+                  <option value="">General</option>
+                ) : (
+                  projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.githubRepo || 'Local'})
+                    </option>
+                  ))
+                )}
               </Select>
             </div>
 
@@ -917,7 +1004,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
                 list="global-assignee-suggestions"
                 value={newAssignee}
                 onChange={(e) => setNewAssignee(e.target.value)}
-                placeholder="e.g., Alex (Lead)"
+                placeholder="e.g., Engineering Lead"
               />
               <datalist id="global-assignee-suggestions">
                 {knownAssignees.map((a) => (
@@ -1033,42 +1120,49 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               type="button"
               variant="ghost"
               size="sm"
+              disabled={creatingTask}
               onClick={() => setShowCreateModal(false)}
             >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              Create Task
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={creatingTask}
+            >
+              {creatingTask ? 'Creating...' : 'Create Task'}
             </Button>
           </div>
         </form>
       </Modal>
 
       {/* Global Create / Edit Project Modal */}
-      <ProjectFormModal
-        open={showProjectFormModal}
-        onClose={() => {
-          setShowProjectFormModal(false);
-          setEditingProject(null);
-        }}
-        project={editingProject}
-        accounts={accounts}
-        clients={clients}
-        onSaved={async (_proj, isEdit) => {
-          await refreshAll();
-          showToast(
-            isEdit ? 'Project updated successfully' : 'Project created',
-            'success'
-          );
-        }}
-      />
+      {showProjectFormModal && (
+        <ProjectFormModal
+          open={showProjectFormModal}
+          onClose={() => {
+            setShowProjectFormModal(false);
+            setEditingProject(null);
+          }}
+          project={editingProject}
+          accounts={accounts}
+          clients={clients}
+          onSaved={async (_proj, isEdit) => {
+            await refreshAll();
+            showToast(
+              isEdit ? 'Project updated successfully' : 'Project created',
+              'success'
+            );
+          }}
+        />
+      )}
 
       {/* Global Create Department Request Modal */}
       <Modal
         open={showCreateRequestModal}
         onClose={() => setShowCreateRequestModal(false)}
         title="New Department Request"
-        subtitle="Log an internal department bug report or feature request into triage"
       >
         <form onSubmit={handleCreateRequestSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

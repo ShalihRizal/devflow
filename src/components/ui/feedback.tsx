@@ -147,7 +147,7 @@ export function EmptyState({
 }: {
   icon?: React.ReactNode;
   title: string;
-  description: string;
+  description?: string;
   action?: React.ReactNode;
 }) {
   return (
@@ -156,9 +156,11 @@ export function EmptyState({
         {icon || <Inbox className="w-5 h-5" />}
       </div>
       <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
-      <p className="text-xs text-text-secondary max-w-sm mt-1 leading-relaxed">
-        {description}
-      </p>
+      {description && (
+        <p className="text-xs text-text-secondary max-w-sm mt-1 leading-relaxed">
+          {description}
+        </p>
+      )}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );

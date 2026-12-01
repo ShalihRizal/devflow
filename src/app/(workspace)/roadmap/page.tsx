@@ -1,13 +1,21 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { KANBAN_COLUMNS } from '@/lib/types';
-import { TimelineGanttView } from '@/components/TimelineGanttView';
 import { SearchInput, Select } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { LoadingState, ErrorState } from '@/components/ui/feedback';
 import { Plus } from 'lucide-react';
+
+const TimelineGanttView = dynamic(
+  () =>
+    import('@/components/TimelineGanttView').then((m) => m.TimelineGanttView),
+  {
+    loading: () => <LoadingState label="Loading roadmap timeline..." />,
+  }
+);
 
 export default function RoadmapPage() {
   const {
@@ -88,15 +96,10 @@ export default function RoadmapPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-text-primary tracking-tight">
-            Roadmap
-          </h1>
-          <p className="text-[13px] text-text-secondary">
-            Cross-project milestones, delivery timelines, and sprint date spans.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-lg font-semibold text-text-primary tracking-tight">
+          Roadmap
+        </h1>
 
         <Button
           variant="primary"

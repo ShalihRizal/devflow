@@ -35,6 +35,16 @@ const themeInitScript = `
 })();
 `;
 
+const speculationRulesJson = JSON.stringify({
+  prefetch: [
+    {
+      tag: 'devflow-cross-shell',
+      urls: ['/', '/portal', '/clients?tab=requests'],
+      eagerness: 'moderate',
+    },
+  ],
+});
+
 export default function RootLayout({
   children,
 }: {
@@ -45,6 +55,10 @@ export default function RootLayout({
       <head>
         <meta name="color-scheme" content="light" />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script
+          type="speculationrules"
+          dangerouslySetInnerHTML={{ __html: speculationRulesJson }}
+        />
       </head>
       <body className="antialiased min-h-screen bg-app text-text-primary">
         {children}

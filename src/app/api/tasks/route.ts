@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
         order: maxOrder + 1000,
         projectId,
         milestoneId: milestoneId || null,
-        assignee: assignee?.trim() || 'Alex (Lead)',
+        assignee: assignee?.trim() || null,
         labelsJson: JSON.stringify(Array.isArray(labels) ? labels : []),
         startDate: startDate ? new Date(startDate) : null,
         dueDate: dueDate ? new Date(dueDate) : null,

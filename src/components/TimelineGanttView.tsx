@@ -459,8 +459,7 @@ export function TimelineGanttView({
             </div>
             <p className="text-xs text-text-secondary">
               {format(timelineStart, 'MMM d, yyyy')} –{' '}
-              {format(addDays(timelineStart, windowDays - 1), 'MMM d, yyyy')} ·
-              Click any milestone or task bar to edit
+              {format(addDays(timelineStart, windowDays - 1), 'MMM d, yyyy')}
             </p>
           </div>
         </div>
@@ -658,8 +657,7 @@ export function TimelineGanttView({
                         linkedTasks.map((task) => renderTaskRow(task))
                       ) : (
                         <div className="px-4 py-2 text-[11px] text-text-muted bg-surface border-b border-border-subtle">
-                          No tasks currently linked to &ldquo;{milestone.title}
-                          &rdquo; (assign a milestone inside Task Detail).
+                          No linked tasks
                         </div>
                       )}
                     </div>
@@ -670,11 +668,10 @@ export function TimelineGanttView({
                   <div>
                     <div className="grid grid-cols-12 bg-surface-secondary/70 border-b border-border">
                       <div className="col-span-4 px-4 py-2.5 border-r border-border text-xs font-semibold text-text-secondary sticky left-0 z-10 bg-surface-secondary">
-                        Unassigned to a Milestone
+                        Unassigned
                       </div>
                       <div className="col-span-8 px-3 py-2.5 text-xs text-text-muted">
-                        {tasks.filter((t) => !t.milestoneId).length} tasks with
-                        no milestone linkage
+                        {tasks.filter((t) => !t.milestoneId).length} tasks
                       </div>
                     </div>
                     {tasks
@@ -697,7 +694,6 @@ export function TimelineGanttView({
             ? `Edit Milestone · ${editingMilestone.title}`
             : 'Create Roadmap Milestone'
         }
-        subtitle="Schedule or update a project milestone deadline"
       >
         <form onSubmit={handleSaveMilestone} className="space-y-4">
           {msError && (

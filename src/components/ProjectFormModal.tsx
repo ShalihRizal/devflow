@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ClientDTO, GitHubAccountDTO, ProjectDTO } from '@/lib/types';
 import { Modal } from '@/components/ui/overlays';
 import { Input, Select, Textarea } from '@/components/ui/input';
@@ -32,6 +32,7 @@ export function ProjectFormModal({
   const [githubAccountId, setGithubAccountId] = useState('');
   const [clientId, setClientId] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -56,7 +57,8 @@ export function ProjectFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (savingRef.current || !name.trim()) return;
+    savingRef.current = true;
     setSaving(true);
     setFormError(null);
 
@@ -88,6 +90,7 @@ export function ProjectFormModal({
         err instanceof Error ? err.message : 'Unable to save project.'
       );
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -97,7 +100,6 @@ export function ProjectFormModal({
       open={open}
       onClose={onClose}
       title={isEdit ? `Edit Project · ${project?.name}` : 'Create Project'}
-      subtitle="Link a GitHub repository, assign a PAT account, and set internal department or client scope"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {formError && (
@@ -197,7 +199,7 @@ export function ProjectFormModal({
               value={clientId}
               onChange={(e) => setClientId(e.target.value)}
             >
-              <option value="">Core Engineering / External Client</option>
+              <option value="">None / Internal</option>
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.company || c.name}
@@ -219,7 +221,7 @@ export function ProjectFormModal({
             rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Project scope, external client WhatsApp contact reference (if applicable), or repository notes..."
+            placeholder="Optional project notes..."
           />
         </div>
 

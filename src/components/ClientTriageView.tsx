@@ -502,13 +502,7 @@ export function ClientTriageView({
           {/* Department Request Distribution Table */}
           <Card className="overflow-hidden">
             <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b border-border-subtle py-3.5">
-              <div>
-                <CardTitle>Department Request Distribution</CardTitle>
-                <p className="text-xs text-text-secondary mt-0.5">
-                  Request intake volumes across internal company departments
-                  (external clients remain on WhatsApp)
-                </p>
-              </div>
+              <CardTitle>Department Request Distribution</CardTitle>
               <Button variant="primary" size="xs" onClick={openAddDept}>
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add Department</span>
@@ -587,7 +581,7 @@ export function ClientTriageView({
                               ))}
                             </div>
                           ) : (
-                            <span className="text-text-muted">None mapped</span>
+                            <span className="text-text-muted">—</span>
                           )}
                         </td>
                         <td className="py-3 px-3 font-mono text-warning font-medium">
@@ -604,7 +598,7 @@ export function ClientTriageView({
                             ? formatDistanceToNow(new Date(latestTs), {
                                 addSuffix: true,
                               })
-                            : 'No requests yet'}
+                            : '—'}
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
@@ -645,17 +639,10 @@ export function ClientTriageView({
       {(activeTab === 'portals' || activeTab === 'hub') && (
         <Card className="p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="text-sm font-semibold text-text-primary flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-primary" />
-                Department Portals &amp; LAN Access Links
-              </h2>
-              <p className="text-xs text-text-secondary mt-0.5">
-                Configure internal department portals for direct bug reports
-                and feature intake. External clients remain on WhatsApp outside
-                this portal.
-              </p>
-            </div>
+            <h2 className="text-sm font-semibold text-text-primary flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-primary" />
+              Department Portals
+            </h2>
             <div className="flex flex-wrap items-center gap-2">
               <Link href="/portal" target="_blank" rel="noreferrer">
                 <Button variant="secondary" size="sm">
@@ -926,8 +913,7 @@ export function ClientTriageView({
           {filteredQueueTickets.length === 0 ? (
             <EmptyState
               icon={<Inbox className="w-5 h-5" />}
-              title="No requests match this triage filter"
-              description="Adjust your queue filter or view Request History."
+              title="No matching requests"
             />
           ) : (
             <div className="space-y-3.5">
@@ -1156,7 +1142,7 @@ export function ClientTriageView({
                                   [ticket.id]: e.target.value,
                                 }))
                               }
-                              placeholder="Alex (Lead)"
+                              placeholder="Assign engineer..."
                             />
                             <Button
                               type="button"
@@ -1584,10 +1570,7 @@ export function ClientTriageView({
           </div>
 
           {sortedHistoryTickets.length === 0 ? (
-            <EmptyState
-              title="No archived requests yet"
-              description="Resolved, rejected, and closed department requests will appear here."
-            />
+            <EmptyState title="No archived requests" />
           ) : (
             <Card className="overflow-hidden">
               <div
@@ -1762,9 +1745,8 @@ export function ClientTriageView({
         title={
           editingDept
             ? `Edit Department · ${editingDept.company || editingDept.name}`
-            : 'Register Department for LAN Portal'
+            : 'Add Department'
         }
-        subtitle="Generates or updates a dedicated department portal access key for internal LAN intake"
       >
         <form onSubmit={handleSaveDept} className="space-y-4">
           {deptError && (
@@ -1789,7 +1771,7 @@ export function ClientTriageView({
               autoFocus
               value={deptName}
               onChange={(e) => setDeptName(e.target.value)}
-              placeholder="e.g., Sarah Chen"
+              placeholder="e.g., Department Lead"
             />
           </div>
 

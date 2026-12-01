@@ -2,9 +2,10 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { KANBAN_COLUMNS } from '@/lib/types';
-import { TaskTableView, TaskGroupMode } from '@/components/TaskTableView';
+import type { TaskGroupMode } from '@/components/TaskTableView';
 import { Button } from '@/components/ui/button';
 import { SearchInput, Select } from '@/components/ui/input';
 import {
@@ -13,6 +14,13 @@ import {
   EmptyState,
 } from '@/components/ui/feedback';
 import { Plus, CheckSquare } from 'lucide-react';
+
+const TaskTableView = dynamic(
+  () => import('@/components/TaskTableView').then((m) => m.TaskTableView),
+  {
+    loading: () => <LoadingState label="Loading task table..." />,
+  }
+);
 
 type TaskScopeTab = 'ALL' | 'MY' | 'ASSIGNED' | 'BUGS' | 'COMPLETED';
 
@@ -56,8 +64,7 @@ export default function TasksPage() {
       MY: tasks.filter(
         (t) =>
           t.status !== 'DONE' &&
-          ((t.assignee || '').toLowerCase().includes('alex') ||
-            t.priority === 'URGENT')
+          (t.priority === 'URGENT' || t.priority === 'HIGH')
       ).length,
       ASSIGNED: tasks.filter((t) => Boolean(t.assignee && t.assignee.trim()))
         .length,
@@ -75,8 +82,7 @@ export default function TasksPage() {
       if (
         scopeTab === 'MY' &&
         (t.status === 'DONE' ||
-          (!(t.assignee || '').toLowerCase().includes('alex') &&
-            t.priority !== 'URGENT'))
+          (t.priority !== 'URGENT' && t.priority !== 'HIGH'))
       ) {
         return false;
       }
@@ -146,7 +152,7 @@ export default function TasksPage() {
 
   const tabs: { id: TaskScopeTab; label: string; count: number }[] = [
     { id: 'ALL', label: 'All Tasks', count: tabCounts.ALL },
-    { id: 'MY', label: 'My Tasks', count: tabCounts.MY },
+    { id: 'MY', label: 'Priority Queue', count: tabCounts.MY },
     { id: 'ASSIGNED', label: 'Assigned Tasks', count: tabCounts.ASSIGNED },
     { id: 'BUGS', label: 'Bugs & Issues', count: tabCounts.BUGS },
     { id: 'COMPLETED', label: 'Completed Tasks', count: tabCounts.COMPLETED },
@@ -156,15 +162,9 @@ export default function TasksPage() {
     <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-semibold text-text-primary tracking-tight">
-            Tasks &amp; Issues
-          </h1>
-          <p className="text-[13px] text-text-secondary">
-            Unified engineering list across repositories, subtasks, and
-            department-origin requests.
-          </p>
-        </div>
+        <h1 className="text-lg font-semibold text-text-primary tracking-tight">
+          Tasks &amp; Issues
+        </h1>
 
         <div className="flex items-center gap-2">
           <Link href="/development?tab=kanban">
@@ -313,17 +313,10 @@ export default function TasksPage() {
         </Select>
       </search>
 
-      {scopeTab === 'MY' && (
-        <p className="text-[11px] text-text-muted px-1">
-          Showing open tasks assigned to Alex or flagged as Urgent priority.
-        </p>
-      )}
-
       {filtered.length === 0 ? (
         <EmptyState
           icon={<CheckSquare className="w-5 h-5" />}
-          title="No tasks match this view"
-          description="Try resetting your filters or create a new task."
+          title="No matching tasks"
           action={
             <Button variant="secondary" size="sm" onClick={resetFilters}>
               Reset View &amp; Filters
