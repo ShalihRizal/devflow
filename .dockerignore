@@ -1,0 +1,14 @@
+node_modules
+.next
+.git
+data
+backups
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-shm
+prisma/*.db-wal
+public/uploads/*
+.env
+.env*.local
+*.tsbuildinfo
+npm-debug.log*

@@ -1,12 +1,12 @@
 [Unit]
-Description=DevFlow Multi-Project & GitHub Command Center (Dell PowerEdge R750)
+Description=AIS DevFlow Command Center (Docker Compose)
 Requires=docker.service
 After=docker.service network-online.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-WorkingDirectory=/opt/devflow
+WorkingDirectory=/opt/ais
 ExecStart=/usr/bin/docker compose up -d --build
 ExecStop=/usr/bin/docker compose down
 TimeoutStartSec=0

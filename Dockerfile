@@ -1,4 +1,4 @@
-# Multi-stage Dockerfile for Dell PowerEdge R750 On-Premise Deployment
+# Multi-stage Dockerfile for AIS (DevFlow Command Center) On-Premise Deployment
 FROM node:22-alpine AS base
 RUN apk add --no-cache libc6-compat openssl
 
@@ -6,6 +6,10 @@ FROM base AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
+
+FROM base AS prisma-cli
+WORKDIR /prisma-cli
+RUN npm install --no-save prisma@6.19.3
 
 FROM base AS builder
 WORKDIR /app
@@ -32,7 +36,8 @@ COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
+COPY --from=prisma-cli /prisma-cli /prisma-cli
 
 EXPOSE 3000
 
-CMD ["sh", "-c", "npx prisma db push && node server.js"]
+CMD ["sh", "-c", "/prisma-cli/node_modules/.bin/prisma db push --skip-generate && node server.js"]

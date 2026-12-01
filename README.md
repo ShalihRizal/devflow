@@ -34,20 +34,30 @@ Open `http://localhost:3000` (Command Center) or `http://localhost:3000/portal` 
 
 ---
 
-## Deploying on Dell PowerEdge R750 (Bare-Metal Linux / Docker Compose)
+## Deploying on Bare-Metal Linux (Docker Compose — Project `ais`)
 
-1. Copy the project directory to `/opt/devflow` on your Dell PowerEdge R750 server.
-2. Start the production stack (PostgreSQL 16 + Next.js Standalone bound to `0.0.0.0:3000`):
+1. Clone the repository to `/opt/ais` on your server:
+   ```bash
+   sudo mkdir -p /opt/ais && sudo chown "$USER":"$USER" /opt/ais
+   git clone https://github.com/ShalihRizal/devflow.git /opt/ais
+   cd /opt/ais
+   ```
+2. Create `.env` from `.env.example` and set a strong `POSTGRES_PASSWORD`:
+   ```bash
+   cp .env.example .env
+   nano .env
+   ```
+3. Start the production stack (PostgreSQL 16 + Next.js Standalone bound to `0.0.0.0:3000`):
    ```bash
    docker compose up -d --build
    ```
-3. *(Optional)* Enable automatic boot startup via systemd:
+4. *(Optional)* Enable automatic boot startup via systemd:
    ```bash
-   sudo cp systemd/devflow.service /etc/systemd/system/
+   sudo cp systemd/ais.service /etc/systemd/system/
    sudo systemctl daemon-reload
-   sudo systemctl enable --now devflow.service
+   sudo systemctl enable --now ais.service
    ```
-4. *(Optional)* Schedule nightly PostgreSQL & attachment backups:
+5. *(Optional)* Schedule nightly PostgreSQL & attachment backups:
    ```bash
    chmod +x scripts/backup.sh
    ./scripts/backup.sh
